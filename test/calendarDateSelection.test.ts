@@ -124,3 +124,58 @@ test('Editing and Reopening logged period dates', () => {
   assert.equal(overlapValidation.isValid, false);
   assert.equal(overlapValidation.errorKey, 'periodOverlap');
 });
+
+test('Calendar grid structure: exactly 7 columns (Sunday–Saturday) and November 2026 grid test', () => {
+  const novemberDate = parseISO('2026-11-01');
+  const monthStart = startOfMonth(novemberDate);
+  const monthEnd = endOfMonth(novemberDate);
+  const calendarStart = startOfWeek(monthStart, { weekStartsOn: 0 });
+  const calendarEnd = endOfWeek(monthEnd, { weekStartsOn: 0 });
+
+  const calendarDays = eachDayOfInterval({ start: calendarStart, end: calendarEnd });
+  assert.equal(calendarDays.length % 7, 0, 'Total days must be an exact multiple of 7');
+
+  // Chunk into 7-day rows (as rendered by track.tsx calendarWeeks)
+  const calendarWeeks: Date[][] = [];
+  for (let i = 0; i < calendarDays.length; i += 7) {
+    calendarWeeks.push(calendarDays.slice(i, i + 7));
+  }
+
+  // November 2026 spans 5 weeks (35 days from Nov 1 to Dec 5)
+  assert.equal(calendarWeeks.length, 5, 'November 2026 grid must have 5 rows');
+
+  calendarWeeks.forEach((week, rowIdx) => {
+    assert.equal(week.length, 7, `Row ${rowIdx} must have exactly 7 columns`);
+    week.forEach((day, colIdx) => {
+      // 0 = Sunday, 1 = Monday, ..., 6 = Saturday
+      assert.equal(
+        day.getDay(),
+        colIdx,
+        `Row ${rowIdx}, Column ${colIdx} must be day of week ${colIdx} (0=Sun, 6=Sat)`
+      );
+    });
+  });
+
+  // Verify November 2026 specific dates and wrapping
+  // Row 0: Nov 1 (Sun) - Nov 7 (Sat)
+  assert.equal(formatDateKey(calendarWeeks[0][0]), '2026-11-01');
+  assert.equal(formatDateKey(calendarWeeks[0][6]), '2026-11-07');
+
+  // Row 1: Nov 8 (Sun) - Nov 14 (Sat)
+  assert.equal(formatDateKey(calendarWeeks[1][0]), '2026-11-08');
+  assert.equal(formatDateKey(calendarWeeks[1][6]), '2026-11-14');
+
+  // Row 2: Nov 15 (Sun) - Nov 21 (Sat)
+  assert.equal(formatDateKey(calendarWeeks[2][0]), '2026-11-15');
+  assert.equal(formatDateKey(calendarWeeks[2][6]), '2026-11-21');
+
+  // Row 3: Nov 22 (Sun) - Nov 28 (Sat)
+  assert.equal(formatDateKey(calendarWeeks[3][0]), '2026-11-22');
+  assert.equal(formatDateKey(calendarWeeks[3][6]), '2026-11-28');
+
+  // Row 4: Nov 29 (Sun), Nov 30 (Mon), Dec 1-5 (Tue-Sat outside current month)
+  assert.equal(formatDateKey(calendarWeeks[4][0]), '2026-11-29');
+  assert.equal(formatDateKey(calendarWeeks[4][1]), '2026-11-30');
+  assert.equal(formatDateKey(calendarWeeks[4][2]), '2026-12-01');
+  assert.equal(formatDateKey(calendarWeeks[4][6]), '2026-12-05');
+});

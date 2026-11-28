@@ -127,6 +127,15 @@ const LogPeriodSheet: React.FC<LogSheetProps> = ({
     return eachDayOfInterval({ start: calendarStart, end: calendarEnd });
   }, [sheetMonth]);
 
+  // Group sheet days into 7-day weeks (Sunday–Saturday)
+  const sheetWeeks = useMemo(() => {
+    const weeks: Date[][] = [];
+    for (let i = 0; i < sheetDays.length; i += 7) {
+      weeks.push(sheetDays.slice(i, i + 7));
+    }
+    return weeks;
+  }, [sheetDays]);
+
   const handleDayPress = (day: Date) => {
     triggerKeyHaptic();
     setValidationError(null);
@@ -312,38 +321,42 @@ const LogPeriodSheet: React.FC<LogSheetProps> = ({
 
           {/* Days Grid */}
           <View style={styles.daysGrid}>
-            {sheetDays.map((day, idx) => {
-              const inCurrentMonth = isSameMonth(day, sheetMonth);
-              const selected = isSelected(day);
-              const isStartDay = selectedStart === formatDateKey(day);
-              const isEndDay = selectedEnd === formatDateKey(day);
+            {sheetWeeks.map((week, weekIdx) => (
+              <View key={weekIdx} style={styles.calendarRow}>
+                {week.map((day, idx) => {
+                  const inCurrentMonth = isSameMonth(day, sheetMonth);
+                  const selected = isSelected(day);
+                  const isStartDay = selectedStart === formatDateKey(day);
+                  const isEndDay = selectedEnd === formatDateKey(day);
 
-              return (
-                <Pressable
-                  key={idx}
-                  onPress={() => inCurrentMonth && handleDayPress(day)}
-                  disabled={!inCurrentMonth}
-                  style={[
-                    styles.miniDayCell,
-                    selected && styles.dayCellSelected,
-                    (isStartDay || isEndDay) && styles.dayCellRangeCap,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel={format(day, 'MMMM d, yyyy')}
-                  accessibilityState={{ selected, disabled: !inCurrentMonth }}
-                >
-                  <Text
-                    style={[
-                      styles.dayNumberText,
-                      !inCurrentMonth && styles.dayNumberOutside,
-                      selected && styles.dayNumberSelected,
-                    ]}
-                  >
-                    {inCurrentMonth ? format(day, 'd') : ''}
-                  </Text>
-                </Pressable>
-              );
-            })}
+                  return (
+                    <Pressable
+                      key={idx}
+                      onPress={() => inCurrentMonth && handleDayPress(day)}
+                      disabled={!inCurrentMonth}
+                      style={[
+                        styles.miniDayCell,
+                        selected && styles.dayCellSelected,
+                        (isStartDay || isEndDay) && styles.dayCellRangeCap,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={format(day, 'MMMM d, yyyy')}
+                      accessibilityState={{ selected, disabled: !inCurrentMonth }}
+                    >
+                      <Text
+                        style={[
+                          styles.dayNumberText,
+                          !inCurrentMonth && styles.dayNumberOutside,
+                          selected && styles.dayNumberSelected,
+                        ]}
+                      >
+                        {inCurrentMonth ? format(day, 'd') : ''}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
           </View>
 
           {/* Validation Error Message */}
@@ -408,6 +421,15 @@ export default function TrackScreen() {
 
     return eachDayOfInterval({ start: calendarStart, end: calendarEnd });
   }, [currentMonth]);
+
+  // Group days into 7-day weeks (Sunday–Saturday)
+  const calendarWeeks = useMemo(() => {
+    const weeks: Date[][] = [];
+    for (let i = 0; i < calendarDays.length; i += 7) {
+      weeks.push(calendarDays.slice(i, i + 7));
+    }
+    return weeks;
+  }, [calendarDays]);
 
   // Handlers for month navigation
   const prevMonth = useCallback(() => {
@@ -582,47 +604,51 @@ export default function TrackScreen() {
 
           {/* Days Grid */}
           <View style={styles.daysGrid}>
-            {calendarDays.map((day, idx) => {
-              const inCurrentMonth = isSameMonth(day, currentMonth);
-              const isTodayDay = isToday(day);
-              const isLogged = logs.some((l) => isDayInPeriod(day, l));
-              const isPredicted =
-                !isLogged &&
-                prediction.hasLoggedPeriods &&
-                isDayInPredictedWindow(day, prediction.nextPeriodDate, 2);
+            {calendarWeeks.map((week, weekIdx) => (
+              <View key={weekIdx} style={styles.calendarRow}>
+                {week.map((day, idx) => {
+                  const inCurrentMonth = isSameMonth(day, currentMonth);
+                  const isTodayDay = isToday(day);
+                  const isLogged = logs.some((l) => isDayInPeriod(day, l));
+                  const isPredicted =
+                    !isLogged &&
+                    prediction.hasLoggedPeriods &&
+                    isDayInPredictedWindow(day, prediction.nextPeriodDate, 2);
 
-              return (
-                <Pressable
-                  key={idx}
-                  onPress={() => inCurrentMonth && handleCalendarDayPress(day)}
-                  style={[
-                    styles.dayCell,
-                    isLogged && styles.dayCellLogged,
-                    isTodayDay && !isLogged && styles.dayCellToday,
-                    isPredicted && inCurrentMonth && styles.dayCellPredicted,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${format(day, 'MMMM d')}${
-                    isLogged ? ', period logged' : ''
-                  }${isTodayDay ? ', today' : ''}${
-                    isPredicted ? ', predicted period day' : ''
-                  }`}
-                  accessibilityState={{ selected: isLogged }}
-                >
-                  <Text
-                    style={[
-                      styles.dayNumberText,
-                      !inCurrentMonth && styles.dayNumberOutside,
-                      isLogged && styles.dayNumberLogged,
-                      isTodayDay && !isLogged && styles.dayNumberToday,
-                      isPredicted && inCurrentMonth && styles.dayNumberPredicted,
-                    ]}
-                  >
-                    {inCurrentMonth ? format(day, 'd') : ''}
-                  </Text>
-                </Pressable>
-              );
-            })}
+                  return (
+                    <Pressable
+                      key={idx}
+                      onPress={() => inCurrentMonth && handleCalendarDayPress(day)}
+                      style={[
+                        styles.dayCell,
+                        isLogged && styles.dayCellLogged,
+                        isTodayDay && !isLogged && styles.dayCellToday,
+                        isPredicted && inCurrentMonth && styles.dayCellPredicted,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${format(day, 'MMMM d')}${
+                        isLogged ? ', period logged' : ''
+                      }${isTodayDay ? ', today' : ''}${
+                        isPredicted ? ', predicted period day' : ''
+                      }`}
+                      accessibilityState={{ selected: isLogged }}
+                    >
+                      <Text
+                        style={[
+                          styles.dayNumberText,
+                          !inCurrentMonth && styles.dayNumberOutside,
+                          isLogged && styles.dayNumberLogged,
+                          isTodayDay && !isLogged && styles.dayNumberToday,
+                          isPredicted && inCurrentMonth && styles.dayNumberPredicted,
+                        ]}
+                      >
+                        {inCurrentMonth ? format(day, 'd') : ''}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
           </View>
 
           {/* Calendar Legend */}
@@ -789,10 +815,12 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   daysGrid: {
+    gap: 6,
+  },
+  calendarRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     justifyContent: 'space-around',
-    rowGap: 6,
+    paddingHorizontal: 4,
   },
   dayCell: {
     width: 38,
