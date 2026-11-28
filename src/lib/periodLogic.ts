@@ -11,8 +11,13 @@ import {
   isAfter,
   isSameDay,
   addDays,
+  subDays,
   format,
   startOfDay,
+  startOfMonth,
+  endOfMonth,
+  getDaysInMonth,
+  getDay,
 } from 'date-fns';
 export interface PeriodLogLike {
   start_date: string; // ISO-8601 date string, e.g. "2024-09-12"
@@ -190,4 +195,49 @@ export function handleRangeSelection(
 
   // Tapped on or after start date -> set end date
   return { startDate: currentStart, endDate: tappedDayStr };
+}
+
+/**
+ * Generates an array of Date objects for a 7-column calendar grid (Sunday–Saturday).
+ * - Dynamically calculates the starting weekday for any given month (0=Sun .. 6=Sat).
+ * - Inserts leading padding days from the previous month to align Day 1 under its actual weekday.
+ * - Generates all days of the current month.
+ * - Appends trailing padding days from the next month so the grid always forms complete 7-day rows.
+ * - Never hardcodes any month or year.
+ */
+export function generateCalendarDays(monthDate: Date): Date[] {
+  const monthStart = startOfMonth(monthDate);
+  const daysInMonth = getDaysInMonth(monthDate);
+  const startWeekday = getDay(monthStart); // 0 = Sunday, 1 = Monday, ..., 6 = Saturday
+
+  const days: Date[] = [];
+  // 1. Leading days from previous month to align day 1 under its starting weekday
+  for (let i = startWeekday - 1; i >= 0; i--) {
+    days.push(subDays(monthStart, i + 1));
+  }
+  // 2. Days of the current month
+  for (let i = 0; i < daysInMonth; i++) {
+    days.push(addDays(monthStart, i));
+  }
+  // 3. Trailing days from next month to complete 7-column rows
+  const remainder = days.length % 7;
+  const trailingCount = remainder === 0 ? 0 : 7 - remainder;
+  const monthEnd = endOfMonth(monthDate);
+  for (let i = 1; i <= trailingCount; i++) {
+    days.push(addDays(monthEnd, i));
+  }
+
+  return days;
+}
+
+/**
+ * Groups calendar days into 7-day rows (Sunday through Saturday).
+ */
+export function generateCalendarWeeks(monthDate: Date): Date[][] {
+  const days = generateCalendarDays(monthDate);
+  const weeks: Date[][] = [];
+  for (let i = 0; i < days.length; i += 7) {
+    weeks.push(days.slice(i, i + 7));
+  }
+  return weeks;
 }

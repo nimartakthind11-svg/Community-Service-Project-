@@ -6,6 +6,8 @@ import {
   formatDateKey,
   isDayInPeriod,
   findPeriodForDay,
+  generateCalendarDays,
+  generateCalendarWeeks,
 } from '../src/lib/periodLogic.ts';
 import { parseISO, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, isSameMonth } from 'date-fns';
 
@@ -178,4 +180,76 @@ test('Calendar grid structure: exactly 7 columns (Sunday–Saturday) and Novembe
   assert.equal(formatDateKey(calendarWeeks[4][1]), '2026-11-30');
   assert.equal(formatDateKey(calendarWeeks[4][2]), '2026-12-01');
   assert.equal(formatDateKey(calendarWeeks[4][6]), '2026-12-05');
+});
+
+test('Dynamic weekday alignment: Nov 1 (Sun), Nov 29 (Sun), Nov 30 (Mon), Dec 1 (Tue)', () => {
+  // Test November 2026 (Month starting on Sunday)
+  const novWeeks = generateCalendarWeeks(parseISO('2026-11-15'));
+  // Nov 1 = Sunday (Row 0, Col 0)
+  assert.equal(formatDateKey(novWeeks[0][0]), '2026-11-01');
+  assert.equal(novWeeks[0][0].getDay(), 0, 'Nov 1, 2026 must be Sunday');
+
+  // Nov 29 = Sunday (Row 4, Col 0)
+  assert.equal(formatDateKey(novWeeks[4][0]), '2026-11-29');
+  assert.equal(novWeeks[4][0].getDay(), 0, 'Nov 29, 2026 must be Sunday');
+
+  // Nov 30 = Monday (Row 4, Col 1)
+  assert.equal(formatDateKey(novWeeks[4][1]), '2026-11-30');
+  assert.equal(novWeeks[4][1].getDay(), 1, 'Nov 30, 2026 must be Monday');
+
+  // Test December 2026 (Month starting on Tuesday)
+  const decWeeks = generateCalendarWeeks(parseISO('2026-12-01'));
+  // Week 0 has leading padding days from November:
+  // Col 0: Nov 29 (Sun)
+  assert.equal(formatDateKey(decWeeks[0][0]), '2026-11-29');
+  assert.equal(decWeeks[0][0].getDay(), 0, 'Col 0 must be Sunday');
+
+  // Col 1: Nov 30 (Mon)
+  assert.equal(formatDateKey(decWeeks[0][1]), '2026-11-30');
+  assert.equal(decWeeks[0][1].getDay(), 1, 'Col 1 must be Monday');
+
+  // Col 2: Dec 1 = Tuesday
+  assert.equal(formatDateKey(decWeeks[0][2]), '2026-12-01');
+  assert.equal(decWeeks[0][2].getDay(), 2, 'Dec 1, 2026 must be Tuesday');
+});
+
+test('Dynamic starting weekday calculation handles all 7 weekdays (Sunday through Saturday)', () => {
+  const sampleMonths = [
+    { name: 'Sunday', date: parseISO('2026-11-01'), expectedWeekday: 0 },
+    { name: 'Monday', date: parseISO('2027-02-01'), expectedWeekday: 1 },
+    { name: 'Tuesday', date: parseISO('2026-12-01'), expectedWeekday: 2 },
+    { name: 'Wednesday', date: parseISO('2027-09-01'), expectedWeekday: 3 },
+    { name: 'Thursday', date: parseISO('2026-10-01'), expectedWeekday: 4 },
+    { name: 'Friday', date: parseISO('2027-01-01'), expectedWeekday: 5 },
+    { name: 'Saturday', date: parseISO('2027-05-01'), expectedWeekday: 6 },
+  ];
+
+  for (const { name, date, expectedWeekday } of sampleMonths) {
+    const weeks = generateCalendarWeeks(date);
+    const targetMonth = date.getMonth();
+
+    // Find Day 1 of target month
+    let dayOneFound = false;
+    weeks.forEach((week, rowIdx) => {
+      assert.equal(week.length, 7, `${name}: Row ${rowIdx} must have 7 columns`);
+      week.forEach((day, colIdx) => {
+        // In every column, the day of week must strictly match colIdx (0=Sun..6=Sat)
+        assert.equal(
+          day.getDay(),
+          colIdx,
+          `${name}: Date ${formatDateKey(day)} at col ${colIdx} must be day of week ${colIdx}`
+        );
+
+        if (day.getDate() === 1 && day.getMonth() === targetMonth) {
+          assert.equal(
+            colIdx,
+            expectedWeekday,
+            `${name} month must place Day 1 under column ${expectedWeekday}`
+          );
+          dayOneFound = true;
+        }
+      });
+    });
+    assert.ok(dayOneFound, `${name}: Day 1 must be present in the calendar grid`);
+  }
 });

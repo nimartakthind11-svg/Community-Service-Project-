@@ -34,11 +34,6 @@ import {
   CheckCircle2,
 } from 'lucide-react-native';
 import {
-  startOfMonth,
-  endOfMonth,
-  startOfWeek,
-  endOfWeek,
-  eachDayOfInterval,
   isSameMonth,
   isToday,
   addMonths,
@@ -60,6 +55,7 @@ import {
   findPeriodForDay,
   isDayInPeriod,
   isDayInPredictedWindow,
+  generateCalendarWeeks,
 } from '@/lib/periodLogic';
 import { PeriodLog } from '@/db/schema';
 import { triggerKeyHaptic, triggerSuccessHaptic, triggerErrorHaptic } from '@/utils/haptics';
@@ -117,24 +113,10 @@ const LogPeriodSheet: React.FC<LogSheetProps> = ({
     }).start();
   }, [slideAnim]);
 
-  // Mini calendar days for sheetMonth
-  const sheetDays = useMemo(() => {
-    const monthStart = startOfMonth(sheetMonth);
-    const monthEnd = endOfMonth(sheetMonth);
-    const calendarStart = startOfWeek(monthStart, { weekStartsOn: 0 });
-    const calendarEnd = endOfWeek(monthEnd, { weekStartsOn: 0 });
-
-    return eachDayOfInterval({ start: calendarStart, end: calendarEnd });
-  }, [sheetMonth]);
-
-  // Group sheet days into 7-day weeks (Sunday–Saturday)
+  // Mini calendar weeks for sheetMonth (dynamically aligned to starting weekday)
   const sheetWeeks = useMemo(() => {
-    const weeks: Date[][] = [];
-    for (let i = 0; i < sheetDays.length; i += 7) {
-      weeks.push(sheetDays.slice(i, i + 7));
-    }
-    return weeks;
-  }, [sheetDays]);
+    return generateCalendarWeeks(sheetMonth);
+  }, [sheetMonth]);
 
   const handleDayPress = (day: Date) => {
     triggerKeyHaptic();
@@ -325,9 +307,9 @@ const LogPeriodSheet: React.FC<LogSheetProps> = ({
               <View key={weekIdx} style={styles.calendarRow}>
                 {week.map((day, idx) => {
                   const inCurrentMonth = isSameMonth(day, sheetMonth);
-                  const selected = isSelected(day);
-                  const isStartDay = selectedStart === formatDateKey(day);
-                  const isEndDay = selectedEnd === formatDateKey(day);
+                  const selected = inCurrentMonth && isSelected(day);
+                  const isStartDay = inCurrentMonth && selectedStart === formatDateKey(day);
+                  const isEndDay = inCurrentMonth && selectedEnd === formatDateKey(day);
 
                   return (
                     <Pressable
@@ -412,24 +394,10 @@ export default function TrackScreen() {
   // Prediction engine
   const prediction = useMemo(() => calculateCyclePrediction(logs), [logs]);
 
-  // Calendar dates for currentMonth
-  const calendarDays = useMemo(() => {
-    const monthStart = startOfMonth(currentMonth);
-    const monthEnd = endOfMonth(currentMonth);
-    const calendarStart = startOfWeek(monthStart, { weekStartsOn: 0 });
-    const calendarEnd = endOfWeek(monthEnd, { weekStartsOn: 0 });
-
-    return eachDayOfInterval({ start: calendarStart, end: calendarEnd });
-  }, [currentMonth]);
-
-  // Group days into 7-day weeks (Sunday–Saturday)
+  // Calendar weeks for currentMonth (dynamically aligned to starting weekday)
   const calendarWeeks = useMemo(() => {
-    const weeks: Date[][] = [];
-    for (let i = 0; i < calendarDays.length; i += 7) {
-      weeks.push(calendarDays.slice(i, i + 7));
-    }
-    return weeks;
-  }, [calendarDays]);
+    return generateCalendarWeeks(currentMonth);
+  }, [currentMonth]);
 
   // Handlers for month navigation
   const prevMonth = useCallback(() => {
@@ -608,9 +576,10 @@ export default function TrackScreen() {
               <View key={weekIdx} style={styles.calendarRow}>
                 {week.map((day, idx) => {
                   const inCurrentMonth = isSameMonth(day, currentMonth);
-                  const isTodayDay = isToday(day);
-                  const isLogged = logs.some((l) => isDayInPeriod(day, l));
+                  const isTodayDay = inCurrentMonth && isToday(day);
+                  const isLogged = inCurrentMonth && logs.some((l) => isDayInPeriod(day, l));
                   const isPredicted =
+                    inCurrentMonth &&
                     !isLogged &&
                     prediction.hasLoggedPeriods &&
                     isDayInPredictedWindow(day, prediction.nextPeriodDate, 2);
@@ -623,7 +592,7 @@ export default function TrackScreen() {
                         styles.dayCell,
                         isLogged && styles.dayCellLogged,
                         isTodayDay && !isLogged && styles.dayCellToday,
-                        isPredicted && inCurrentMonth && styles.dayCellPredicted,
+                        isPredicted && styles.dayCellPredicted,
                       ]}
                       accessibilityRole="button"
                       accessibilityLabel={`${format(day, 'MMMM d')}${
