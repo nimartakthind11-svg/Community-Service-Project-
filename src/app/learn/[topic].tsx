@@ -1,7 +1,8 @@
 /**
  * Topic Articles Screen — app/learn/[topic].tsx
  *
- * Displays all articles under a selected topic, indicating read status.
+ * Displays all articles under a selected topic, indicating read status,
+ * bookmark status, reading time, and descriptive previews.
  */
 
 import React, { useState, useCallback } from 'react';
@@ -15,7 +16,14 @@ import {
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { useSQLiteContext } from 'expo-sqlite';
-import { ArrowLeft, ChevronRight, Clock, CheckCircle2 } from 'lucide-react-native';
+import {
+  ArrowLeft,
+  ChevronRight,
+  Clock,
+  CheckCircle2,
+  Bookmark,
+  Sparkles,
+} from 'lucide-react-native';
 
 import { ScreenWrapper } from '@/components/ScreenWrapper';
 import { useTopicDetail } from '@/db/hooks/useTopics';
@@ -24,20 +32,25 @@ import { Article } from '@/db/schema';
 import {
   getArticlesByTopicSlug,
   getReadArticleIds,
+  getBookmarkedArticleIds,
 } from '@/db/repositories/articlesRepository';
+import { triggerKeyHaptic } from '@/utils/haptics';
 
 export default function TopicDetailScreen() {
   const { topic: slug } = useLocalSearchParams<{ topic: string }>();
   const router = useRouter();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const db = useSQLiteContext();
 
   const { topic, loading: topicLoading } = useTopicDetail(slug || '');
   const [articles, setArticles] = useState<Article[]>([]);
   const [readIds, setReadIds] = useState<Set<number>>(new Set());
+  const [bookmarkedIds, setBookmarkedIds] = useState<Set<number>>(new Set());
   const [loadingArticles, setLoadingArticles] = useState(true);
 
-  // Refresh articles and read statuses when screen comes into focus
+  const currentLang = i18n.language || 'en';
+
+  // Refresh articles, read statuses, and bookmarks when screen comes into focus
   useFocusEffect(
     useCallback(() => {
       let isMounted = true;
@@ -46,13 +59,15 @@ export default function TopicDetailScreen() {
       async function load() {
         try {
           setLoadingArticles(true);
-          const [data, reads] = await Promise.all([
-            getArticlesByTopicSlug(db, slug),
+          const [data, reads, bookmarks] = await Promise.all([
+            getArticlesByTopicSlug(db, slug, currentLang),
             getReadArticleIds(db),
+            getBookmarkedArticleIds(db),
           ]);
           if (isMounted) {
             setArticles(data);
             setReadIds(reads);
+            setBookmarkedIds(bookmarks);
           }
         } catch (err) {
           console.error('Failed to load topic articles:', err);
@@ -66,11 +81,19 @@ export default function TopicDetailScreen() {
       return () => {
         isMounted = false;
       };
-    }, [db, slug])
+    }, [db, slug, currentLang])
   );
 
   const handleOpenArticle = (id: number) => {
+    triggerKeyHaptic();
     router.push(`/learn/article/${id}` as any);
+  };
+
+  const getArticleSnippet = (body: string) => {
+    if (!body) return '';
+    const firstParagraph = body.split(/\n\n+/)[0] || '';
+    const clean = firstParagraph.replace(/^[#>\[\]!].*$/gm, '').trim();
+    return clean.length > 115 ? `${clean.slice(0, 112)}...` : clean;
   };
 
   const isLoading = topicLoading || loadingArticles;
@@ -101,8 +124,44 @@ export default function TopicDetailScreen() {
         ) : null}
       </View>
 
-      {/* Articles Section */}
-      <Text style={styles.sectionHeader}>{t('learn.articles', 'Articles')}</Text>
+      {/* Special banner for Myths vs Facts to link to 3D interactive flip deck */}
+      {slug === 'myths-vs-facts' && (
+        <Pressable
+          onPress={() => {
+            triggerKeyHaptic();
+            router.push('/learn/myths-vs-facts' as any);
+          }}
+          style={({ pressed }) => [
+            styles.interactiveDeckBanner,
+            pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] },
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={t('learn.exploreMythCards')}
+        >
+          <View style={styles.interactiveDeckIcon}>
+            <Sparkles size={20} color={Colors.primary} strokeWidth={2.2} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.interactiveDeckTitle}>
+              {t('learn.interactiveDeck', 'Interactive Deck')}
+            </Text>
+            <Text style={styles.interactiveDeckSubtitle}>
+              {t('learn.exploreMythCards')}
+            </Text>
+          </View>
+          <ChevronRight size={18} color={Colors.primary} />
+        </Pressable>
+      )}
+
+      {/* Articles Section Header */}
+      <View style={styles.articlesHeaderRow}>
+        <Text style={styles.sectionHeader}>{t('learn.articles', 'Articles')}</Text>
+        {!isLoading && articles.length > 0 && (
+          <Text style={styles.articlesCountText}>
+            {articles.length} {articles.length === 1 ? 'guide' : 'guides'}
+          </Text>
+        )}
+      </View>
 
       {isLoading ? (
         <View style={styles.loadingContainer}>
@@ -118,21 +177,30 @@ export default function TopicDetailScreen() {
         <View style={styles.articlesList}>
           {articles.map((art) => {
             const isRead = readIds.has(art.id);
+            const isBookmarked = bookmarkedIds.has(art.id);
+            const snippet = getArticleSnippet(art.body);
+
             return (
               <Pressable
                 key={art.id}
                 onPress={() => handleOpenArticle(art.id)}
                 style={({ pressed }) => [
                   styles.articleCard,
-                  pressed && { opacity: 0.85, transform: [{ scale: 0.99 }] },
+                  pressed && { opacity: 0.88, transform: [{ scale: 0.99 }] },
                 ]}
                 accessibilityRole="button"
                 accessibilityLabel={`${art.title}. ${art.read_minutes} minute read.${
                   isRead ? ' Read.' : ''
-                }`}
+                }${isBookmarked ? ' Saved.' : ''}`}
               >
                 <View style={styles.articleCardContent}>
                   <Text style={styles.articleItemTitle}>{art.title}</Text>
+                  {snippet ? (
+                    <Text style={styles.articleSnippet} numberOfLines={2}>
+                      {snippet}
+                    </Text>
+                  ) : null}
+
                   <View style={styles.articleMetaRow}>
                     <View style={styles.readTimeTag}>
                       <Clock size={12} color={Colors.textSecondary} />
@@ -140,11 +208,21 @@ export default function TopicDetailScreen() {
                         {t('learn.readMinutes', { minutes: art.read_minutes })}
                       </Text>
                     </View>
+
                     {isRead && (
                       <View style={styles.readTickBadge}>
                         <CheckCircle2 size={12} color={Colors.success} />
                         <Text style={styles.readTickText}>
                           {t('learn.readTick', 'Read')}
+                        </Text>
+                      </View>
+                    )}
+
+                    {isBookmarked && (
+                      <View style={styles.bookmarkBadge}>
+                        <Bookmark size={11} color={Colors.primary} fill={Colors.primary} />
+                        <Text style={styles.bookmarkBadgeText}>
+                          {t('learn.bookmarked', 'Saved')}
                         </Text>
                       </View>
                     )}
@@ -160,12 +238,11 @@ export default function TopicDetailScreen() {
   );
 }
 
+// ────────────────────────────────────────────────────────────────────────────
+// Styles
+// ────────────────────────────────────────────────────────────────────────────
+
 const styles = StyleSheet.create({
-  loadingContainer: {
-    paddingVertical: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   scrollContent: {
     paddingBottom: Layout.tabBarHeight + 36,
   },
@@ -174,7 +251,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingVertical: 8,
-    marginBottom: Spacing.sm,
+    marginBottom: Spacing.md,
     alignSelf: 'flex-start',
     minHeight: Layout.minTouchTarget,
   },
@@ -199,26 +276,84 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     lineHeight: 20,
   },
+  interactiveDeckBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.primaryLight,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: Radii.xl,
+    padding: Spacing.md,
+    marginBottom: Spacing.lg,
+    gap: Spacing.sm,
+    ...Shadows.soft,
+  },
+  interactiveDeckIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: Radii.full,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  interactiveDeckTitle: {
+    fontSize: 14,
+    fontFamily: Typography.family.bold,
+    fontWeight: '700',
+    color: Colors.primary,
+    marginBottom: 2,
+  },
+  interactiveDeckSubtitle: {
+    fontSize: 12,
+    fontFamily: Typography.family.regular,
+    color: Colors.textSecondary,
+  },
+  articlesHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.sm,
+  },
   sectionHeader: {
     fontSize: 16,
     fontFamily: Typography.family.bold,
     fontWeight: '700',
     color: Colors.text,
-    marginBottom: Spacing.sm,
+  },
+  articlesCountText: {
+    fontSize: 12,
+    fontFamily: Typography.family.medium,
+    color: Colors.textSecondary,
+  },
+  loadingContainer: {
+    paddingVertical: 40,
+    alignItems: 'center',
+  },
+  emptyCard: {
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: Radii.xl,
+    padding: Spacing.xl,
+    alignItems: 'center',
+  },
+  emptyText: {
+    fontSize: 14,
+    fontFamily: Typography.family.medium,
+    color: Colors.textSecondary,
   },
   articlesList: {
     gap: Spacing.sm,
   },
   articleCard: {
     backgroundColor: Colors.surface,
-    borderRadius: Radii.lg,
+    borderRadius: Radii.xl,
     borderWidth: 1,
     borderColor: Colors.border,
     padding: Spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 64,
     ...Shadows.soft,
   },
   articleCardContent: {
@@ -230,21 +365,34 @@ const styles = StyleSheet.create({
     fontFamily: Typography.family.bold,
     fontWeight: '700',
     color: Colors.text,
-    marginBottom: 6,
+    lineHeight: 21,
+    marginBottom: 4,
+  },
+  articleSnippet: {
+    fontSize: 12,
+    fontFamily: Typography.family.regular,
+    color: Colors.textSecondary,
+    lineHeight: 17,
+    marginBottom: 8,
   },
   articleMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
+    gap: Spacing.xs,
+    flexWrap: 'wrap',
   },
   readTimeTag: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    backgroundColor: Colors.surfaceTint,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.full,
   },
   readTimeTagText: {
-    fontSize: 12,
-    fontFamily: Typography.family.regular,
+    fontSize: 11,
+    fontFamily: Typography.family.medium,
     color: Colors.textSecondary,
   },
   readTickBadge: {
@@ -252,26 +400,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 3,
     backgroundColor: Colors.successLight,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
     borderRadius: Radii.full,
   },
   readTickText: {
-    fontSize: 11,
+    fontSize: 10,
     fontFamily: Typography.family.semiBold,
     color: Colors.success,
   },
-  emptyCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: Radii.lg,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.xl,
+  bookmarkBadge: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 3,
+    backgroundColor: Colors.primaryLight,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: Radii.full,
   },
-  emptyText: {
-    fontSize: 14,
-    fontFamily: Typography.family.regular,
-    color: Colors.textSecondary,
+  bookmarkBadgeText: {
+    fontSize: 10,
+    fontFamily: Typography.family.semiBold,
+    color: Colors.primary,
   },
 });

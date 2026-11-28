@@ -84,6 +84,13 @@ export async function migrateDbIfNeeded(db: SQLiteDatabase): Promise<void> {
       FOREIGN KEY (article_id) REFERENCES articles(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS article_bookmarks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      article_id INTEGER NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (article_id) REFERENCES articles(id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS myth_views (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       myth_id INTEGER UNIQUE NOT NULL,
@@ -131,6 +138,16 @@ export async function migrateDbIfNeeded(db: SQLiteDatabase): Promise<void> {
   } catch {}
   try {
     await db.execAsync('ALTER TABLE questions ADD COLUMN answer_hi TEXT;');
+  } catch {}
+  try {
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS article_bookmarks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        article_id INTEGER NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (article_id) REFERENCES articles(id) ON DELETE CASCADE
+      );
+    `);
   } catch {}
 
   // 3. Check if already seeded

@@ -86,3 +86,9 @@ export interface ArticleRead {
   read_at: string;
 }
 
+export interface ArticleBookmark {
+  id: number;
+  article_id: number;
+  created_at: string;
+}
+

@@ -6,7 +6,9 @@
  *  - Offline full-text debounced search across articles, topics, and myths
  *  - Highlighted search match text and empty state with navigation to Ask tab
  *  - "A Good Place to Start" featured guide card
- *  - 2x2 Explore by topic grid (Hygiene, First period, Myths vs facts, Body changes)
+ *  - 5 Explore by topic cards with dedicated icons (Periods & movement, Hygiene, First period, Myths vs facts, Body changes)
+ *  - Tab switcher for "Explore by topic" and "Saved articles"
+ *  - Saved bookmarks list with direct navigation
  *  - Bottom reassuring body growth note
  */
 
@@ -18,7 +20,7 @@ import {
   Pressable,
   ActivityIndicator,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { useSQLiteContext } from 'expo-sqlite';
 import {
@@ -29,6 +31,10 @@ import {
   BookOpen,
   Sprout,
   HelpCircle,
+  Activity,
+  Bookmark,
+  Clock,
+  ChevronRight,
 } from 'lucide-react-native';
 
 import { ScreenWrapper } from '@/components/ScreenWrapper';
@@ -36,7 +42,10 @@ import { AppHeader } from '@/components/AppHeader';
 import { SearchInput } from '@/components/SearchInput';
 import { Colors, Typography, Spacing, Radii, Shadows, Layout } from '@/constants/theme';
 import { useTopics } from '@/db/hooks/useTopics';
-import { getFeaturedArticle } from '@/db/repositories/articlesRepository';
+import {
+  getFeaturedArticle,
+  getBookmarkedArticles,
+} from '@/db/repositories/articlesRepository';
 import {
   searchOfflineContent,
   SearchResultItem,
@@ -81,6 +90,8 @@ const HighlightText: React.FC<HighlightTextProps> = ({
 function getTopicIcon(slug: string, iconName?: string) {
   const iconProps = { size: 22, color: Colors.primary, strokeWidth: 2 };
   switch (slug) {
+    case 'periods-movement':
+      return <Activity {...iconProps} />;
     case 'hygiene':
       return <Droplets {...iconProps} />;
     case 'first-period':
@@ -90,6 +101,7 @@ function getTopicIcon(slug: string, iconName?: string) {
     case 'body-changes':
       return <Flower2 {...iconProps} />;
     default:
+      if (iconName === 'activity') return <Activity {...iconProps} />;
       if (iconName === 'droplets') return <Droplets {...iconProps} />;
       if (iconName === 'heart') return <Heart {...iconProps} />;
       if (iconName === 'sparkles') return <Sparkles {...iconProps} />;
@@ -100,12 +112,16 @@ function getTopicIcon(slug: string, iconName?: string) {
 // ─── Main Screen Component ───────────────────────────────────────────────────
 
 export default function LearnScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const db = useSQLiteContext();
 
+  const currentLang = i18n.language || 'en';
+
   const { topics, loading: topicsLoading } = useTopics('learn');
   const [featuredArticle, setFeaturedArticle] = useState<Article | null>(null);
+  const [bookmarkedArticles, setBookmarkedArticles] = useState<Article[]>([]);
+  const [activeTab, setActiveTab] = useState<'topics' | 'bookmarks'>('topics');
 
   // Search state
   const [searchQuery, setSearchQuery] = useState('');
@@ -115,7 +131,7 @@ export default function LearnScreen() {
   // Load featured article
   useEffect(() => {
     let isMounted = true;
-    getFeaturedArticle(db)
+    getFeaturedArticle(db, currentLang)
       .then((art) => {
         if (isMounted) setFeaturedArticle(art);
       })
@@ -123,7 +139,22 @@ export default function LearnScreen() {
     return () => {
       isMounted = false;
     };
-  }, [db]);
+  }, [db, currentLang]);
+
+  // Refresh bookmarks when screen comes into focus
+  useFocusEffect(
+    useCallback(() => {
+      let isMounted = true;
+      getBookmarkedArticles(db, currentLang)
+        .then((items) => {
+          if (isMounted) setBookmarkedArticles(items);
+        })
+        .catch((err) => console.error('Failed to load bookmarks:', err));
+      return () => {
+        isMounted = false;
+      };
+    }, [db, currentLang])
+  );
 
   // Debounced search effect
   useEffect(() => {
@@ -136,7 +167,7 @@ export default function LearnScreen() {
     const timer = setTimeout(async () => {
       try {
         setIsSearching(true);
-        const results = await searchOfflineContent(db, trimmed);
+        const results = await searchOfflineContent(db, trimmed, currentLang);
         if (isMounted) {
           setSearchResults(results);
           setIsSearching(false);
@@ -151,7 +182,7 @@ export default function LearnScreen() {
       isMounted = false;
       clearTimeout(timer);
     };
-  }, [db, searchQuery]);
+  }, [db, searchQuery, currentLang]);
 
   const activeResults = searchQuery.trim() ? searchResults : [];
   const activeSearching = searchQuery.trim() ? isSearching : false;
@@ -169,11 +200,7 @@ export default function LearnScreen() {
   const handleTopicPress = useCallback(
     (topic: Topic) => {
       triggerKeyHaptic();
-      if (topic.slug === 'myths-vs-facts') {
-        router.push('/learn/myths-vs-facts' as any);
-      } else {
-        router.push(`/learn/${topic.slug}` as any);
-      }
+      router.push(`/learn/${topic.slug}` as any);
     },
     [router]
   );
@@ -195,6 +222,13 @@ export default function LearnScreen() {
   const goToAskTab = () => {
     triggerKeyHaptic();
     router.push('/(tabs)/ask' as any);
+  };
+
+  const getArticleSnippet = (body: string) => {
+    if (!body) return '';
+    const firstParagraph = body.split(/\n\n+/)[0] || '';
+    const clean = firstParagraph.replace(/^[#>\[\]!].*$/gm, '').trim();
+    return clean.length > 100 ? `${clean.slice(0, 97)}...` : clean;
   };
 
   const isSearchActive = searchQuery.trim().length > 0;
@@ -345,47 +379,184 @@ export default function LearnScreen() {
             </View>
           </Pressable>
 
-          {/* ── Section Header: Explore by Topic ──────────────────────── */}
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle} accessibilityRole="header">
-              {t('learn.exploreTopics')}
-            </Text>
-            <Text style={styles.paceNoticeText}>{t('learn.paceNotice')}</Text>
+          {/* ── Navigation Tabs: Explore Topics vs Saved Articles ───────── */}
+          <View style={styles.tabPillsRow}>
+            <Pressable
+              onPress={() => {
+                triggerKeyHaptic();
+                setActiveTab('topics');
+              }}
+              style={[
+                styles.tabPill,
+                activeTab === 'topics' && styles.tabPillActive,
+              ]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === 'topics' }}
+            >
+              <Text
+                style={[
+                  styles.tabPillText,
+                  activeTab === 'topics' && styles.tabPillTextActive,
+                ]}
+              >
+                {t('learn.exploreTopics', 'Explore by topic')}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                triggerKeyHaptic();
+                setActiveTab('bookmarks');
+              }}
+              style={[
+                styles.tabPill,
+                activeTab === 'bookmarks' && styles.tabPillActive,
+              ]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === 'bookmarks' }}
+            >
+              <Bookmark
+                size={14}
+                color={activeTab === 'bookmarks' ? Colors.textInverse : Colors.textSecondary}
+                fill={activeTab === 'bookmarks' ? Colors.textInverse : 'transparent'}
+              />
+              <Text
+                style={[
+                  styles.tabPillText,
+                  activeTab === 'bookmarks' && styles.tabPillTextActive,
+                ]}
+              >
+                {t('learn.savedArticles', 'Saved articles')}
+                {bookmarkedArticles.length > 0 ? ` (${bookmarkedArticles.length})` : ''}
+              </Text>
+            </Pressable>
           </View>
 
-          {/* ── 2x2 Topics Grid ───────────────────────────────────────── */}
-          {topicsLoading ? (
-            <View style={styles.gridLoadingBox}>
-              <ActivityIndicator color={Colors.primary} />
-            </View>
-          ) : (
-            <View style={styles.topicsGrid}>
-              {topics.map((top) => (
-                <Pressable
-                  key={top.id}
-                  onPress={() => handleTopicPress(top)}
-                  style={({ pressed }) => [
-                    styles.topicCard,
-                    pressed && { opacity: 0.88, transform: [{ scale: 0.98 }] },
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${top.title}. ${top.read_count} reads. ${top.subtitle}`}
-                >
-                  <View style={styles.topicCardTopRow}>
-                    <View style={styles.topicIconBadge}>
-                      {getTopicIcon(top.slug, top.icon)}
-                    </View>
-                    <Text style={styles.readsCountText}>
-                      {t('learn.readsCount', { count: top.read_count })}
-                    </Text>
-                  </View>
+          {/* ── Content View based on activeTab ──────────────────────── */}
+          {activeTab === 'topics' ? (
+            <>
+              {/* Section Header */}
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle} accessibilityRole="header">
+                  {t('learn.exploreTopics')}
+                </Text>
+                <Text style={styles.paceNoticeText}>{t('learn.paceNotice')}</Text>
+              </View>
 
-                  <Text style={styles.topicCardTitle}>{top.title}</Text>
-                  <Text style={styles.topicCardSubtitle} numberOfLines={2}>
-                    {top.subtitle}
+              {/* Topics Grid */}
+              {topicsLoading ? (
+                <View style={styles.gridLoadingBox}>
+                  <ActivityIndicator color={Colors.primary} />
+                </View>
+              ) : (
+                <View style={styles.topicsGrid}>
+                  {topics.map((top, idx) => {
+                    const isFullWidth = idx === topics.length - 1 && topics.length % 2 === 1;
+
+                    return (
+                      <Pressable
+                        key={top.id}
+                        onPress={() => handleTopicPress(top)}
+                        style={({ pressed }) => [
+                          styles.topicCard,
+                          isFullWidth && styles.topicCardFullWidth,
+                          pressed && { opacity: 0.88, transform: [{ scale: 0.98 }] },
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${top.title}. ${top.read_count} reads. ${top.subtitle}`}
+                      >
+                        {isFullWidth ? (
+                          <View style={styles.fullWidthCardInner}>
+                            <View style={styles.topicIconBadge}>
+                              {getTopicIcon(top.slug, top.icon)}
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <View style={styles.fullWidthTitleRow}>
+                                <Text style={styles.topicCardTitle}>{top.title}</Text>
+                                <Text style={styles.readsCountText}>
+                                  {t('learn.readsCount', { count: top.read_count })}
+                                </Text>
+                              </View>
+                              <Text style={styles.topicCardSubtitle} numberOfLines={2}>
+                                {top.subtitle}
+                              </Text>
+                            </View>
+                            <ChevronRight size={18} color={Colors.textMuted} />
+                          </View>
+                        ) : (
+                          <>
+                            <View style={styles.topicCardTopRow}>
+                              <View style={styles.topicIconBadge}>
+                                {getTopicIcon(top.slug, top.icon)}
+                              </View>
+                              <Text style={styles.readsCountText}>
+                                {t('learn.readsCount', { count: top.read_count })}
+                              </Text>
+                            </View>
+
+                            <Text style={styles.topicCardTitle}>{top.title}</Text>
+                            <Text style={styles.topicCardSubtitle} numberOfLines={2}>
+                              {top.subtitle}
+                            </Text>
+                          </>
+                        )}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
+            </>
+          ) : (
+            /* ── Saved Articles Tab Content ────────────────────────────── */
+            <View style={styles.savedArticlesContainer}>
+              {bookmarkedArticles.length === 0 ? (
+                <View style={styles.emptyBookmarksBox}>
+                  <View style={styles.emptyBookmarkIcon}>
+                    <Bookmark size={24} color={Colors.primary} />
+                  </View>
+                  <Text style={styles.emptyBookmarkTitle}>
+                    {t('learn.savedArticles', 'Saved articles')}
                   </Text>
-                </Pressable>
-              ))}
+                  <Text style={styles.emptyBookmarkSubtitle}>
+                    {t(
+                      'learn.noBookmarksYet',
+                      'No saved articles yet. Tap the bookmark icon on any article to save it here.'
+                    )}
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.bookmarksList}>
+                  {bookmarkedArticles.map((art) => (
+                    <Pressable
+                      key={art.id}
+                      onPress={() => {
+                        triggerKeyHaptic();
+                        router.push(`/learn/article/${art.id}` as any);
+                      }}
+                      style={({ pressed }) => [
+                        styles.bookmarkArticleCard,
+                        pressed && { opacity: 0.88, transform: [{ scale: 0.99 }] },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${art.title}. ${art.read_minutes} min read.`}
+                    >
+                      <View style={{ flex: 1, paddingRight: Spacing.sm }}>
+                        <Text style={styles.bookmarkArticleTitle}>{art.title}</Text>
+                        <Text style={styles.bookmarkArticleSnippet} numberOfLines={2}>
+                          {getArticleSnippet(art.body)}
+                        </Text>
+                        <View style={styles.bookmarkMetaRow}>
+                          <Clock size={12} color={Colors.textSecondary} />
+                          <Text style={styles.bookmarkMetaText}>
+                            {t('learn.readMinutes', { minutes: art.read_minutes })}
+                          </Text>
+                        </View>
+                      </View>
+                      <ChevronRight size={18} color={Colors.primary} />
+                    </Pressable>
+                  ))}
+                </View>
+              )}
             </View>
           )}
 
@@ -409,7 +580,9 @@ export default function LearnScreen() {
   );
 }
 
-// ─── Styles ───────────────────────────────────────────────────────────────────
+// ────────────────────────────────────────────────────────────────────────────
+// Styles
+// ────────────────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
   scrollContent: {
@@ -435,6 +608,38 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.lg,
   },
 
+  // ── Tab Switcher
+  tabPillsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginBottom: Spacing.lg,
+  },
+  tabPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: Radii.full,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  tabPillActive: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  tabPillText: {
+    fontSize: 13,
+    fontFamily: Typography.family.medium,
+    color: Colors.textSecondary,
+  },
+  tabPillTextActive: {
+    color: Colors.textInverse,
+    fontFamily: Typography.family.bold,
+  },
+
   // ── Featured Card
   featuredCard: {
     backgroundColor: Colors.primaryLight,
@@ -445,30 +650,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: Spacing.xl,
+    marginBottom: Spacing.lg,
     ...Shadows.card,
   },
   featuredContent: {
     flex: 1,
-    paddingRight: Spacing.sm,
+    paddingRight: Spacing.md,
   },
   featuredBadgeRow: {
-    marginBottom: 6,
+    marginBottom: Spacing.xs,
   },
   featuredBadgeText: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: Typography.family.bold,
     fontWeight: '700',
     color: Colors.primary,
-    letterSpacing: 0.6,
+    letterSpacing: 0.8,
   },
   featuredTitle: {
-    fontSize: 16,
+    fontSize: 17,
     fontFamily: Typography.family.bold,
     fontWeight: '700',
     color: Colors.text,
-    lineHeight: 22,
-    marginBottom: 8,
+    marginBottom: Spacing.sm,
+    lineHeight: 23,
   },
   featuredLinkRow: {
     flexDirection: 'row',
@@ -477,13 +682,12 @@ const styles = StyleSheet.create({
   featuredLinkText: {
     fontSize: 13,
     fontFamily: Typography.family.semiBold,
-    color: Colors.primaryDark,
-    fontWeight: '600',
+    color: Colors.primary,
   },
   featuredArtBadge: {
     width: 48,
     height: 48,
-    borderRadius: Radii.sm,
+    borderRadius: Radii.md,
     backgroundColor: Colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
@@ -511,7 +715,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
 
-  // ── 2x2 Topics Grid
+  // ── Topics Grid
   gridLoadingBox: {
     paddingVertical: 40,
     alignItems: 'center',
@@ -532,6 +736,21 @@ const styles = StyleSheet.create({
     minHeight: 136,
     ...Shadows.soft,
   },
+  topicCardFullWidth: {
+    width: '100%',
+    minHeight: 88,
+  },
+  fullWidthCardInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  fullWidthTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 2,
+  },
   topicCardTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -548,15 +767,16 @@ const styles = StyleSheet.create({
   },
   readsCountText: {
     fontSize: 11,
-    fontFamily: Typography.family.medium,
-    color: Colors.textSecondary,
+    fontFamily: Typography.family.regular,
+    color: Colors.textMuted,
   },
   topicCardTitle: {
-    fontSize: 14,
+    fontSize: 15,
     fontFamily: Typography.family.bold,
     fontWeight: '700',
     color: Colors.text,
     marginBottom: 4,
+    lineHeight: 20,
   },
   topicCardSubtitle: {
     fontSize: 12,
@@ -565,8 +785,46 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
 
-  // ── Reassurance Banner
-  reassuranceCard: {
+  // ── Saved Bookmarks View
+  savedArticlesContainer: {
+    marginBottom: Spacing.lg,
+  },
+  emptyBookmarksBox: {
+    backgroundColor: Colors.surface,
+    borderRadius: Radii.xl,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.xl,
+    alignItems: 'center',
+    ...Shadows.soft,
+  },
+  emptyBookmarkIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: Radii.full,
+    backgroundColor: Colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.sm,
+  },
+  emptyBookmarkTitle: {
+    fontSize: 16,
+    fontFamily: Typography.family.bold,
+    fontWeight: '700',
+    color: Colors.text,
+    marginBottom: 4,
+  },
+  emptyBookmarkSubtitle: {
+    fontSize: 13,
+    fontFamily: Typography.family.regular,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 18,
+  },
+  bookmarksList: {
+    gap: Spacing.sm,
+  },
+  bookmarkArticleCard: {
     backgroundColor: Colors.surface,
     borderRadius: Radii.xl,
     borderWidth: 1,
@@ -574,16 +832,165 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
-    marginTop: Spacing.xs,
-    marginBottom: Spacing.xl,
+    justifyContent: 'space-between',
     ...Shadows.soft,
   },
-  reassuranceIconBadge: {
-    width: 40,
-    height: 40,
-    borderRadius: Radii.sm,
+  bookmarkArticleTitle: {
+    fontSize: 15,
+    fontFamily: Typography.family.bold,
+    fontWeight: '700',
+    color: Colors.text,
+    marginBottom: 4,
+  },
+  bookmarkArticleSnippet: {
+    fontSize: 12,
+    fontFamily: Typography.family.regular,
+    color: Colors.textSecondary,
+    lineHeight: 17,
+    marginBottom: 6,
+  },
+  bookmarkMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  bookmarkMetaText: {
+    fontSize: 11,
+    fontFamily: Typography.family.medium,
+    color: Colors.textSecondary,
+  },
+
+  // ── Search Results
+  searchResultsContainer: {
+    marginBottom: Spacing.xl,
+  },
+  searchLoadingBox: {
+    paddingVertical: 40,
+    alignItems: 'center',
+  },
+  resultsCountHeader: {
+    fontSize: 13,
+    fontFamily: Typography.family.semiBold,
+    color: Colors.textSecondary,
+    marginBottom: Spacing.sm,
+  },
+  resultsList: {
+    gap: Spacing.sm,
+  },
+  resultCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: Radii.xl,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.md,
+    ...Shadows.soft,
+  },
+  resultCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  resultTypePill: {
+    backgroundColor: Colors.surfaceMuted,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: Radii.full,
+  },
+  resultTypePillText: {
+    fontSize: 10,
+    fontFamily: Typography.family.semiBold,
+    color: Colors.textSecondary,
+    textTransform: 'uppercase',
+  },
+  resultBadgeText: {
+    fontSize: 11,
+    fontFamily: Typography.family.regular,
+    color: Colors.textMuted,
+  },
+  resultTitle: {
+    fontSize: 15,
+    fontFamily: Typography.family.bold,
+    fontWeight: '700',
+    color: Colors.text,
+    marginBottom: 4,
+  },
+  resultSnippet: {
+    fontSize: 13,
+    fontFamily: Typography.family.regular,
+    color: Colors.textSecondary,
+    lineHeight: 18,
+    marginBottom: 4,
+  },
+  resultSourceText: {
+    fontSize: 11,
+    fontFamily: Typography.family.regular,
+    color: Colors.textMuted,
+    fontStyle: 'italic',
+  },
+  highlightedSegment: {
+    backgroundColor: '#FEF08A',
+    color: '#854D0E',
+    fontWeight: '700',
+  },
+  emptySearchBox: {
+    backgroundColor: Colors.surface,
+    borderRadius: Radii.xl,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.xl,
+    alignItems: 'center',
+    marginTop: Spacing.md,
+  },
+  emptyIconBadge: {
+    width: 52,
+    height: 52,
+    borderRadius: Radii.full,
     backgroundColor: Colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.sm,
+  },
+  emptySearchTitle: {
+    fontSize: 16,
+    fontFamily: Typography.family.bold,
+    fontWeight: '700',
+    color: Colors.text,
+    marginBottom: 4,
+  },
+  emptySearchSubtitle: {
+    fontSize: 13,
+    fontFamily: Typography.family.regular,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    marginBottom: Spacing.md,
+  },
+  emptyAskButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    backgroundColor: Colors.primaryLight,
+    borderRadius: Radii.full,
+  },
+  emptyAskButtonText: {
+    fontSize: 13,
+    fontFamily: Typography.family.bold,
+    color: Colors.primary,
+  },
+
+  // ── Reassurance Banner
+  reassuranceCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.surfaceTint,
+    borderRadius: Radii.xl,
+    padding: Spacing.md,
+    gap: Spacing.sm,
+  },
+  reassuranceIconBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: Radii.full,
+    backgroundColor: Colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -602,129 +1009,5 @@ const styles = StyleSheet.create({
     fontFamily: Typography.family.regular,
     color: Colors.textSecondary,
     lineHeight: 16,
-  },
-
-  // ── Search Results
-  searchResultsContainer: {
-    paddingTop: Spacing.xs,
-  },
-  searchLoadingBox: {
-    paddingVertical: 36,
-    alignItems: 'center',
-  },
-  resultsCountHeader: {
-    fontSize: 13,
-    fontFamily: Typography.family.semiBold,
-    color: Colors.textSecondary,
-    marginBottom: Spacing.sm,
-  },
-  resultsList: {
-    gap: Spacing.sm,
-  },
-  resultCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: Radii.lg,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.md,
-    ...Shadows.soft,
-  },
-  resultCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 6,
-  },
-  resultTypePill: {
-    backgroundColor: Colors.surfaceTint,
-    borderRadius: Radii.full,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  resultTypePillText: {
-    fontSize: 10,
-    fontFamily: Typography.family.bold,
-    color: Colors.primary,
-    textTransform: 'uppercase',
-  },
-  resultBadgeText: {
-    fontSize: 11,
-    fontFamily: Typography.family.medium,
-    color: Colors.textSecondary,
-  },
-  resultTitle: {
-    fontSize: 15,
-    fontFamily: Typography.family.bold,
-    color: Colors.text,
-    marginBottom: 4,
-  },
-  resultSnippet: {
-    fontSize: 13,
-    fontFamily: Typography.family.regular,
-    color: Colors.textSecondary,
-    lineHeight: 18,
-    marginBottom: 6,
-  },
-  resultSourceText: {
-    fontSize: 11,
-    fontFamily: Typography.family.regular,
-    color: Colors.textMuted,
-    fontStyle: 'italic',
-  },
-  highlightedSegment: {
-    backgroundColor: Colors.chipBackground,
-    color: Colors.primary,
-    fontWeight: '700',
-  },
-
-  // ── Empty Search State
-  emptySearchBox: {
-    backgroundColor: Colors.surface,
-    borderRadius: Radii.xl,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.xl,
-    alignItems: 'center',
-    marginTop: Spacing.md,
-    ...Shadows.soft,
-  },
-  emptyIconBadge: {
-    width: 52,
-    height: 52,
-    borderRadius: Radii.full,
-    backgroundColor: Colors.surfaceTint,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.md,
-  },
-  emptySearchTitle: {
-    fontSize: 16,
-    fontFamily: Typography.family.bold,
-    fontWeight: '700',
-    color: Colors.text,
-    marginBottom: 6,
-  },
-  emptySearchSubtitle: {
-    fontSize: 13,
-    fontFamily: Typography.family.regular,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    lineHeight: 18,
-    marginBottom: Spacing.lg,
-  },
-  emptyAskButton: {
-    backgroundColor: Colors.primary,
-    borderRadius: Radii.full,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    minHeight: Layout.minTouchTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyAskButtonText: {
-    fontSize: 13,
-    fontFamily: Typography.family.semiBold,
-    fontWeight: '600',
-    color: Colors.textInverse,
   },
 });

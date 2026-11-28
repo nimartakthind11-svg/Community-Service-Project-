@@ -91,62 +91,7 @@ export const SEED_TOPICS = [
   },
 ];
 
-export const SEED_ARTICLES = [
-  {
-    topic_slug: 'first-period',
-    title: 'Your first period, without the guesswork',
-    title_hi: 'आपका पहला पीरियड, बिना किसी उलझन के',
-    body: 'Starting your period is a normal and healthy sign that your body is growing. You might notice small changes first, like light spotting or feeling a bit more tired. Keeping a pad and a change of underwear in your bag can give you peace of mind wherever you go.',
-    body_hi: 'पीरियड शुरू होना एक सामान्य और स्वस्थ संकेत है कि आपका शरीर बढ़ रहा है। आप पहले हल्के बदलाव देख सकती हैं, जैसे हल्का दाग या थकान महसूस होना। अपने बैग में एक पैड और अंडरवियर रखना आपको कहीं भी安心 दे सकता है।',
-    read_minutes: 4,
-    source: 'ACOG - Your First Period (Ages 11-14)',
-  },
-  {
-    topic_slug: 'first-period',
-    title: 'Period basics',
-    title_hi: 'पीरियड की बुनियादी बातें',
-    body: 'A menstrual cycle is measured from the first day of one period to the first day of the next. For teens, cycles often range between 21 to 45 days as your body establishes its natural rhythm.',
-    body_hi: 'मासिक धर्म चक्र को एक पीरियड के पहले दिन से लेकर अगले पीरियड के पहले दिन तक गिना जाता है। किशोरियों के लिए चक्र 21 से 45 दिनों के बीच हो सकता है क्योंकि शरीर अपनी प्राकृतिक लय बना रहा होता है।',
-    read_minutes: 3,
-    source: 'AAP - Menstruation in Girls and Adolescents',
-  },
-  {
-    topic_slug: 'hygiene',
-    title: 'Pad care & comfortable changing',
-    title_hi: 'पैड की देखभाल और बदलना',
-    body: 'Changing your pad every 4 to 6 hours keeps you clean, dry, and comfortable. Wash your hands with soap and water before and after changing. Wrap the used pad in toilet paper or the wrapper from the new one before placing it in a trash bin. Never flush pads or wrappers down the toilet.',
-    body_hi: 'हर 4 से 6 घंटे में पैड बदलना आपको साफ़, सूखा और सहज रखता है। बदलने से पहले और बाद में साबुन और पानी से हाथ धोएं। इस्तेमाल किए गए पैड को टॉयलेट पेपर या नए पैड के कवर में लपेटकर कूड़ेदान में डालें। पैड को कभी टॉयलेट में फ्लश न करें।',
-    read_minutes: 3,
-    source: 'UNICEF - Guide to Menstrual Hygiene Materials',
-  },
-  {
-    topic_slug: 'hygiene',
-    title: 'Baths, showers & everyday freshness',
-    title_hi: 'स्नान और दैनिक ताजगी',
-    body: 'Taking a warm bath or shower during your period is completely safe and healthy. Warm water can relax tense abdominal muscles and soothe cramp discomfort. Use gentle, unscented soap on the outside only — your vagina naturally cleanses itself internally with natural fluids.',
-    body_hi: 'पीरियड्स के दौरान गुनगुने पानी से नहाना पूरी तरह सुरक्षित और स्वस्थ है। गुनगुना पानी मांसपेशियों को आराम देता है और ऐंठन कम करता है। केवल बाहर हल्के बिना खुशबू वाले साबुन का उपयोग करें — योनि प्राकृतिक तरल पदार्थों से खुद को अंदर से साफ़ रखती है।',
-    read_minutes: 2,
-    source: 'ACOG - Caring for Your Body During Puberty',
-  },
-  {
-    topic_slug: 'body-changes',
-    title: 'Puberty, hormones & changing moods',
-    title_hi: 'किशोरावस्था, हार्मोन और मनोदशा',
-    body: 'During puberty, your brain begins producing hormones that signal changes throughout your body. Along with physical growth, you might feel sudden shifts in mood or energy. These ups and downs are completely normal. Giving yourself time to rest and talking to a trusted friend or adult can help.',
-    body_hi: 'किशोरावस्था के दौरान शरीर में हार्मोन बनने लगते हैं। शारीरिक बदलाव के साथ-साथ मूड या ऊर्जा में अचानक बदलाव महसूस हो सकता है। यह उतार-चढ़ाव बिल्कुल सामान्य है। आराम करना और किसी भरोसेमंद बड़े से बात करना मददगार होता है।',
-    read_minutes: 3,
-    source: 'AAP - Understanding Puberty in Adolescents',
-  },
-  {
-    topic_slug: 'body-changes',
-    title: 'Growing at your own pace',
-    title_hi: 'अपनी गति से बढ़ना',
-    body: "Puberty doesn't happen on a set schedule. Some girls start experiencing changes around age 9 or 10, while others begin at 13 or 14. Both timelines are healthy and normal. There is no right or wrong way for your body to grow.",
-    body_hi: 'किशोरावस्था किसी निश्चित समय पर नहीं होती। कुछ लड़कियों में बदलाव 9 या 10 साल की उम्र में शुरू होते हैं, जबकि कुछ में 13 या 14 साल में। दोनों ही पूरी तरह स्वस्थ और सामान्य हैं। आपके शरीर के बढ़ने का कोई सही या गलत तरीका नहीं है।',
-    read_minutes: 3,
-    source: 'WHO - Adolescent Growth and Development Guidelines',
-  },
-];
+export { SEED_ARTICLES } from './seedArticles.ts';
 
 export const SEED_MYTHS = [
   // Periods & Movement

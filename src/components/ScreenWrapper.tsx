@@ -4,6 +4,8 @@ import {
   ScrollView,
   StyleSheet,
   ViewStyle,
+  NativeSyntheticEvent,
+  NativeScrollEvent,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,6 +19,8 @@ interface ScreenWrapperProps {
   withTopInset?: boolean;
   withBottomInset?: boolean;
   testID?: string;
+  onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+  scrollEventThrottle?: number;
 }
 
 export const ScreenWrapper: React.FC<ScreenWrapperProps> = ({
@@ -27,6 +31,8 @@ export const ScreenWrapper: React.FC<ScreenWrapperProps> = ({
   withTopInset = true,
   withBottomInset = true,
   testID,
+  onScroll,
+  scrollEventThrottle = 16,
 }) => {
   const insets = useSafeAreaInsets();
 
@@ -53,6 +59,8 @@ export const ScreenWrapper: React.FC<ScreenWrapperProps> = ({
             showsVerticalScrollIndicator={false}
             contentContainerStyle={[styles.scrollContent, contentContainerStyle]}
             keyboardShouldPersistTaps="handled"
+            onScroll={onScroll}
+            scrollEventThrottle={scrollEventThrottle}
           >
             {children}
           </ScrollView>

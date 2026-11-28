@@ -152,6 +152,7 @@ export async function wipeLocalUserData(db?: SQLiteDatabase | null): Promise<voi
     const userTablesToClear = [
       'period_logs',
       'article_reads',
+      'article_bookmarks',
       'myth_views',
       'suggested_questions',
       'question_feedback',
