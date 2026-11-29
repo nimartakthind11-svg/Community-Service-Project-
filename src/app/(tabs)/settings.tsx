@@ -3,14 +3,15 @@
  *
  * "Make Sakhi feel right for you."
  *
- * Features (Commit 1: Settings UI):
+ * Features:
  *  - Screen Title: "Settings"
  *  - Subtitle: "Make Sakhi feel right for you."
- *  - Three card rows with icons and chevrons:
+ *  - Four navigable card rows:
  *    1. Change PIN — "Choose a new PIN to open Sakhi."
- *    2. Language — "Pick the language you prefer." with "English" badge.
+ *    2. Language — "Pick the language you prefer." with active-language badge.
  *    3. Privacy information — "Read Sakhi's privacy information."
- *  - Subtle About Sakhi section at the bottom with app version and medical disclaimer.
+ *    4. About Sakhi — "Meet the creators and learn our mission." (new)
+ *  - Subtle version and disclaimer footer at the bottom.
  *  - Responsive layout reusing design tokens and theme constants.
  */
 
@@ -18,7 +19,7 @@ import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Lock, Languages, Shield, ChevronRight } from 'lucide-react-native';
+import { Lock, Languages, Shield, Info, ChevronRight } from 'lucide-react-native';
 
 import { ScreenWrapper } from '@/components/ScreenWrapper';
 import { AppHeader } from '@/components/AppHeader';
@@ -42,6 +43,11 @@ export default function SettingsScreen() {
   const handlePrivacyPress = () => {
     triggerKeyHaptic();
     router.push('/settings/privacy' as any);
+  };
+
+  const handleAboutPress = () => {
+    triggerKeyHaptic();
+    router.push('/settings/about' as any);
   };
 
   return (
@@ -155,14 +161,44 @@ export default function SettingsScreen() {
           </View>
           <ChevronRight size={18} color={Colors.textMuted} />
         </Pressable>
+
+        {/* Row 4: About Sakhi */}
+        <Pressable
+          onPress={handleAboutPress}
+          style={({ pressed }) => [
+            styles.cardRow,
+            pressed && styles.cardRowPressed,
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={`${t('settings.aboutTitle', 'About Sakhi')}. ${t(
+            'settings.aboutSubtitle',
+            'Meet the creators and learn our mission.'
+          )}`}
+        >
+          <View style={styles.iconBadge}>
+            <Info size={20} color={Colors.primary} strokeWidth={2.2} />
+          </View>
+          <View style={styles.textContainer}>
+            <Text style={styles.rowTitle}>
+              {t('settings.aboutTitle', 'About Sakhi')}
+            </Text>
+            <Text style={styles.rowSubtitle}>
+              {t(
+                'settings.aboutSubtitle',
+                'Meet the creators and learn our mission.'
+              )}
+            </Text>
+          </View>
+          <ChevronRight size={18} color={Colors.textMuted} />
+        </Pressable>
       </View>
 
-      {/* Subtle About Sakhi Section */}
-      <View style={styles.aboutSection}>
-        <Text style={styles.aboutVersion}>
+      {/* Subtle Version & Disclaimer Footer */}
+      <View style={styles.footer}>
+        <Text style={styles.footerVersion}>
           {t('settings.aboutVersion', 'Sakhi v1.0.0')}
         </Text>
-        <Text style={styles.aboutDisclaimer}>
+        <Text style={styles.footerDisclaimer}>
           {t(
             'settings.aboutDisclaimer',
             'An awareness and education tool, not medical advice.'
@@ -248,21 +284,20 @@ const styles = StyleSheet.create({
     fontFamily: Typography.family.medium,
     color: Colors.textSecondary,
   },
-  aboutSection: {
+  footer: {
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 24,
     paddingHorizontal: 20,
-    marginTop: 12,
   },
-  aboutVersion: {
+  footerVersion: {
     fontSize: 12.5,
     fontFamily: Typography.family.semiBold,
     fontWeight: '600',
     color: Colors.textMuted,
     marginBottom: 4,
   },
-  aboutDisclaimer: {
+  footerDisclaimer: {
     fontSize: 11.5,
     fontFamily: Typography.family.regular,
     color: Colors.textMuted,

@@ -223,7 +223,24 @@
     "privacyTitle": "Privacy information",
     "privacySubtitle": "Read Sakhi's privacy information.",
     "aboutVersion": "Sakhi v1.0.0",
-    "aboutDisclaimer": "An awareness and education tool, not medical advice."
+    "aboutDisclaimer": "An awareness and education tool, not medical advice.",
+    "aboutTitle": "About Sakhi",
+    "aboutSubtitle": "Meet the creators and learn our mission."
+  },
+  "about": {
+    "back": "Settings",
+    "tagline": "Your private companion for menstrual health.",
+    "missionLabel": "Our mission",
+    "missionText": "Sakhi was built with one heartfelt goal: to make trustworthy, medically grounded menstrual health education private, dignified, and freely accessible to every young girl and woman — without accounts, ads, or internet required.",
+    "creatorsLabel": "Meet the creators",
+    "creatorsIntro": "Sakhi was designed and built by two creators who believe every girl deserves access to clear, honest health information in a safe, private space.",
+    "creatorDesignation": "Co-creator",
+    "creator1Name": "Nimarta Kaur Thind",
+    "creator2Name": "Kirti Saini",
+    "version": "Sakhi v1.0.0",
+    "disclaimer": "An awareness and education tool, not medical advice.",
+    "madeWith": "Made with",
+    "madeWithSuffix": "care"
   },
   "changePin": {
     "title": "Change PIN",
