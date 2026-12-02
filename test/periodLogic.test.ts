@@ -14,6 +14,7 @@ import {
   isDayInPeriod,
   findPeriodForDay,
   isDayInPredictedWindow,
+  removeDateFromPeriod,
 } from '../src/lib/periodLogic.ts';
 
 const TODAY = new Date('2026-10-15T12:00:00Z');
@@ -165,5 +166,70 @@ test('Calendar day state: isDayInPredictedWindow matches window', () => {
   assert.equal(isDayInPredictedWindow(new Date('2026-10-10'), predicted, 2), true);
   assert.equal(isDayInPredictedWindow(new Date('2026-10-05'), predicted, 2), false);
   assert.equal(isDayInPredictedWindow(new Date('2026-10-11'), predicted, 2), false);
+});
+
+// ── Remove Date from Period Tests ───────────────────────────────────────────
+
+test('removeDateFromPeriod: date outside period returns none', () => {
+  const log = { start_date: '2026-09-03', end_date: '2026-09-07' };
+  const res = removeDateFromPeriod(log, '2026-09-10');
+  assert.deepEqual(res, { action: 'none' });
+});
+
+test('removeDateFromPeriod: single-day period deletes completely', () => {
+  const logNullEnd = { start_date: '2026-09-03', end_date: null };
+  assert.deepEqual(removeDateFromPeriod(logNullEnd, '2026-09-03'), {
+    action: 'delete',
+  });
+
+  const logSameEnd = { start_date: '2026-09-03', end_date: '2026-09-03' };
+  assert.deepEqual(removeDateFromPeriod(logSameEnd, '2026-09-03'), {
+    action: 'delete',
+  });
+});
+
+test('removeDateFromPeriod: removing start or end date trims range', () => {
+  const log = { start_date: '2026-09-03', end_date: '2026-09-07' };
+  assert.deepEqual(removeDateFromPeriod(log, '2026-09-03'), {
+    action: 'update',
+    startDate: '2026-09-04',
+    endDate: '2026-09-07',
+  });
+  assert.deepEqual(removeDateFromPeriod(log, '2026-09-07'), {
+    action: 'update',
+    startDate: '2026-09-03',
+    endDate: '2026-09-06',
+  });
+});
+
+test('removeDateFromPeriod: trimming 2-day period produces 1-day period with null endDate', () => {
+  const log = { start_date: '2026-09-03', end_date: '2026-09-04' };
+  assert.deepEqual(removeDateFromPeriod(log, '2026-09-03'), {
+    action: 'update',
+    startDate: '2026-09-04',
+    endDate: null,
+  });
+  assert.deepEqual(removeDateFromPeriod(log, '2026-09-04'), {
+    action: 'update',
+    startDate: '2026-09-03',
+    endDate: null,
+  });
+});
+
+test('removeDateFromPeriod: removing middle date splits into two periods', () => {
+  const log = { start_date: '2026-09-03', end_date: '2026-09-07' };
+  assert.deepEqual(removeDateFromPeriod(log, '2026-09-05'), {
+    action: 'split',
+    first: { startDate: '2026-09-03', endDate: '2026-09-04' },
+    second: { startDate: '2026-09-06', endDate: '2026-09-07' },
+  });
+
+  // Removing day 2 of a 3-day period yields two single-day periods
+  const threeDay = { start_date: '2026-09-03', end_date: '2026-09-05' };
+  assert.deepEqual(removeDateFromPeriod(threeDay, '2026-09-04'), {
+    action: 'split',
+    first: { startDate: '2026-09-03', endDate: null },
+    second: { startDate: '2026-09-05', endDate: null },
+  });
 });
 

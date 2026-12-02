@@ -383,7 +383,11 @@ export default function LockScreen() {
         onRequestClose={() => setIsResetModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalSheet} accessibilityRole="alertdialog">
+          <View
+            style={styles.modalSheet}
+            accessibilityRole="alert"
+            accessibilityViewIsModal
+          >
             <View style={styles.modalIconBadge}>
               <AlertTriangle size={24} color={Colors.primary} strokeWidth={2} />
             </View>

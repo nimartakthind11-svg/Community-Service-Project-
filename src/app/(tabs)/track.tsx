@@ -6,10 +6,10 @@
  *  - Highlight for logged period days, today, and predicted next window
  *  - Next period prediction card
  *  - Average cycle & Next period stat cards
+ *  - Logged periods list with quick Edit / Remove actions
  *  - Floating primary button "Log or edit period dates"
- *  - Full Range-selection Bottom Sheet for logging/editing period dates
- *  - Overlap and range validation with gentle teen-friendly feedback
- *  - Day tap quick-interaction with confirmation for period removal
+ *  - Full Range-selection Bottom Sheet for logging, editing, or removing period dates
+ *  - Cross-platform day-tap removal & edit modal (works on Android, iOS, and Web)
  */
 
 import React, { useState, useMemo, useCallback } from 'react';
@@ -21,7 +21,7 @@ import {
   Modal,
   Animated,
   ActivityIndicator,
-  Alert,
+  ScrollView,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
@@ -32,6 +32,7 @@ import {
   Trash2,
   X,
   CheckCircle2,
+  AlertTriangle,
 } from 'lucide-react-native';
 import {
   isSameMonth,
@@ -40,6 +41,7 @@ import {
   subMonths,
   format,
   parseISO,
+  differenceInCalendarDays,
 } from 'date-fns';
 
 import { ScreenWrapper } from '@/components/ScreenWrapper';
@@ -62,6 +64,23 @@ import { triggerKeyHaptic, triggerSuccessHaptic, triggerErrorHaptic } from '@/ut
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
+function formatLogRange(log: PeriodLog): string {
+  const start = parseISO(log.start_date);
+  if (!log.end_date || log.end_date === log.start_date) {
+    return format(start, 'MMM d, yyyy');
+  }
+  const end = parseISO(log.end_date);
+  if (start.getFullYear() === end.getFullYear()) {
+    return `${format(start, 'MMM d')} – ${format(end, 'MMM d, yyyy')}`;
+  }
+  return `${format(start, 'MMM d, yyyy')} – ${format(end, 'MMM d, yyyy')}`;
+}
+
+function getLogDayCount(log: PeriodLog): number {
+  if (!log.end_date || log.end_date === log.start_date) return 1;
+  return Math.max(1, differenceInCalendarDays(parseISO(log.end_date), parseISO(log.start_date)) + 1);
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 // Period Log Sheet Component
 // ────────────────────────────────────────────────────────────────────────────
@@ -82,26 +101,30 @@ const LogPeriodSheet: React.FC<LogSheetProps> = ({
   onSave,
   onDelete,
   existingLogs,
-  editingLog,
+  editingLog: initialEditingLog,
   initialSelectedDay,
 }) => {
   const { t } = useTranslation();
   const [slideAnim] = useState(() => new Animated.Value(500));
 
+  const [activeEditingLog, setActiveEditingLog] = useState<PeriodLog | null>(
+    () => initialEditingLog ?? null
+  );
   const [sheetMonth, setSheetMonth] = useState<Date>(() => {
-    if (editingLog) return parseISO(editingLog.start_date);
+    if (initialEditingLog) return parseISO(initialEditingLog.start_date);
     if (initialSelectedDay) return parseISO(initialSelectedDay);
     return new Date();
   });
   const [selectedStart, setSelectedStart] = useState<string | null>(
-    () => editingLog?.start_date ?? initialSelectedDay ?? null
+    () => initialEditingLog?.start_date ?? initialSelectedDay ?? null
   );
   const [selectedEnd, setSelectedEnd] = useState<string | null>(
-    () => editingLog?.end_date ?? null
+    () => initialEditingLog?.end_date ?? null
   );
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSuccessToast, setShowSuccessToast] = useState(false);
+  const [confirmRemoveInline, setConfirmRemoveInline] = useState(false);
 
   // Entrance animation on mount
   React.useEffect(() => {
@@ -118,11 +141,31 @@ const LogPeriodSheet: React.FC<LogSheetProps> = ({
     return generateCalendarWeeks(sheetMonth);
   }, [sheetMonth]);
 
+  const selectLogForEditing = (log: PeriodLog) => {
+    triggerKeyHaptic();
+    setActiveEditingLog(log);
+    setSelectedStart(log.start_date);
+    setSelectedEnd(log.end_date ?? null);
+    setSheetMonth(parseISO(log.start_date));
+    setValidationError(null);
+    setConfirmRemoveInline(false);
+  };
+
   const handleDayPress = (day: Date) => {
     triggerKeyHaptic();
     setValidationError(null);
-    const dayStr = formatDateKey(day);
+    setConfirmRemoveInline(false);
 
+    // If creating new and no start selected yet, tapping a logged day opens it for editing/removal
+    if (!activeEditingLog && !selectedStart) {
+      const existing = findPeriodForDay(day, existingLogs);
+      if (existing) {
+        selectLogForEditing(existing);
+        return;
+      }
+    }
+
+    const dayStr = formatDateKey(day);
     const nextSelection = handleRangeSelection(selectedStart, selectedEnd, dayStr);
     setSelectedStart(nextSelection.startDate);
     setSelectedEnd(nextSelection.endDate);
@@ -139,7 +182,7 @@ const LogPeriodSheet: React.FC<LogSheetProps> = ({
       selectedStart,
       selectedEnd,
       existingLogs,
-      editingLog?.id
+      activeEditingLog?.id
     );
 
     if (!validation.isValid && validation.errorKey) {
@@ -150,49 +193,31 @@ const LogPeriodSheet: React.FC<LogSheetProps> = ({
 
     try {
       setIsSubmitting(true);
-      await onSave(selectedStart, selectedEnd, editingLog?.id);
+      await onSave(selectedStart, selectedEnd, activeEditingLog?.id);
       triggerSuccessHaptic();
       setShowSuccessToast(true);
       setTimeout(() => {
         setIsSubmitting(false);
         onClose();
-      }, 700);
+      }, 650);
     } catch {
       setIsSubmitting(false);
       triggerErrorHaptic();
     }
   };
 
-  const handleDelete = () => {
-    if (!editingLog || !onDelete) return;
-
-    Alert.alert(
-      t('track.confirmDelete.title'),
-      t('track.confirmDelete.message', {
-        range: editingLog.end_date
-          ? `${format(parseISO(editingLog.start_date), 'MMM d')} – ${format(
-              parseISO(editingLog.end_date),
-              'MMM d'
-            )}`
-          : format(parseISO(editingLog.start_date), 'MMM d'),
-      }),
-      [
-        { text: t('track.confirmDelete.cancel'), style: 'cancel' },
-        {
-          text: t('track.confirmDelete.confirm'),
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await onDelete(editingLog.id);
-              triggerSuccessHaptic();
-              onClose();
-            } catch {
-              triggerErrorHaptic();
-            }
-          },
-        },
-      ]
-    );
+  const handleConfirmDelete = async () => {
+    if (!activeEditingLog || !onDelete) return;
+    try {
+      setIsSubmitting(true);
+      await onDelete(activeEditingLog.id);
+      triggerSuccessHaptic();
+      setIsSubmitting(false);
+      onClose();
+    } catch {
+      setIsSubmitting(false);
+      triggerErrorHaptic();
+    }
   };
 
   // Helper to check if a day is within selected start & end
@@ -223,7 +248,7 @@ const LogPeriodSheet: React.FC<LogSheetProps> = ({
           <View style={styles.sheetHeaderRow}>
             <View style={{ flex: 1 }}>
               <Text style={styles.sheetTitle}>
-                {editingLog ? t('track.sheet.editTitle') : t('track.sheet.title')}
+                {activeEditingLog ? t('track.sheet.editTitle') : t('track.sheet.title')}
               </Text>
               <Text style={styles.sheetSubtitle}>{t('track.sheet.subtitle')}</Text>
             </View>
@@ -238,140 +263,221 @@ const LogPeriodSheet: React.FC<LogSheetProps> = ({
             </Pressable>
           </View>
 
-          {/* Success Banner */}
-          {showSuccessToast && (
-            <View style={styles.successToast}>
-              <CheckCircle2 size={18} color={Colors.success} />
-              <Text style={styles.successToastText}>{t('track.sheet.successMessage')}</Text>
-            </View>
-          )}
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {/* Success Banner */}
+            {showSuccessToast && (
+              <View style={styles.successToast}>
+                <CheckCircle2 size={18} color={Colors.success} />
+                <Text style={styles.successToastText}>{t('track.sheet.successMessage')}</Text>
+              </View>
+            )}
 
-          {/* Range Preview Badge */}
-          <View style={styles.rangePreviewBox}>
-            <View style={styles.rangePreviewCol}>
-              <Text style={styles.rangeLabel}>{t('track.sheet.startDateLabel')}</Text>
-              <Text style={styles.rangeValue}>
-                {selectedStart
-                  ? format(parseISO(selectedStart), 'MMM d, yyyy')
-                  : t('track.sheet.notSelected')}
-              </Text>
-            </View>
-            <View style={styles.rangeDivider} />
-            <View style={styles.rangePreviewCol}>
-              <Text style={styles.rangeLabel}>{t('track.sheet.endDateLabel')}</Text>
-              <Text style={styles.rangeValue}>
-                {selectedEnd
-                  ? format(parseISO(selectedEnd), 'MMM d, yyyy')
-                  : selectedStart
-                  ? format(parseISO(selectedStart), 'MMM d, yyyy')
-                  : '—'}
-              </Text>
-            </View>
-          </View>
-
-          {/* Mini Month Navigator */}
-          <View style={styles.calendarNavRow}>
-            <Pressable
-              onPress={() => setSheetMonth((m) => subMonths(m, 1))}
-              style={styles.navArrow}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="Previous month"
-            >
-              <ChevronLeft size={20} color={Colors.primary} />
-            </Pressable>
-            <Text style={styles.navMonthTitle}>{format(sheetMonth, 'MMMM yyyy')}</Text>
-            <Pressable
-              onPress={() => setSheetMonth((m) => addMonths(m, 1))}
-              style={styles.navArrow}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="Next month"
-            >
-              <ChevronRight size={20} color={Colors.primary} />
-            </Pressable>
-          </View>
-
-          {/* Weekday Row */}
-          <View style={styles.weekdaysRow}>
-            {WEEKDAYS.map((w, idx) => (
-              <Text key={idx} style={styles.weekdayText}>
-                {w}
-              </Text>
-            ))}
-          </View>
-
-          {/* Days Grid */}
-          <View style={styles.daysGrid}>
-            {sheetWeeks.map((week, weekIdx) => (
-              <View key={weekIdx} style={styles.calendarRow}>
-                {week.map((day, idx) => {
-                  const inCurrentMonth = isSameMonth(day, sheetMonth);
-                  const selected = inCurrentMonth && isSelected(day);
-                  const isStartDay = inCurrentMonth && selectedStart === formatDateKey(day);
-                  const isEndDay = inCurrentMonth && selectedEnd === formatDateKey(day);
-
-                  return (
+            {/* Quick switcher for saved periods when opened from bottom button */}
+            {existingLogs.length > 0 && !activeEditingLog && (
+              <View style={styles.savedChipsSection}>
+                <Text style={styles.savedChipsLabel}>
+                  {t('track.sheet.existingLoggedLabel')}
+                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.savedChipsRow}
+                >
+                  {existingLogs.map((log) => (
                     <Pressable
-                      key={idx}
-                      onPress={() => inCurrentMonth && handleDayPress(day)}
-                      disabled={!inCurrentMonth}
-                      style={[
-                        styles.miniDayCell,
-                        selected && styles.dayCellSelected,
-                        (isStartDay || isEndDay) && styles.dayCellRangeCap,
+                      key={log.id}
+                      onPress={() => selectLogForEditing(log)}
+                      style={({ pressed }) => [
+                        styles.savedLogChip,
+                        pressed && { opacity: 0.8 },
                       ]}
                       accessibilityRole="button"
-                      accessibilityLabel={format(day, 'MMMM d, yyyy')}
-                      accessibilityState={{ selected, disabled: !inCurrentMonth }}
+                      accessibilityLabel={`${t('track.editPeriod')}: ${formatLogRange(log)}`}
                     >
-                      <Text
-                        style={[
-                          styles.dayNumberText,
-                          !inCurrentMonth && styles.dayNumberOutside,
-                          selected && styles.dayNumberSelected,
-                        ]}
-                      >
-                        {inCurrentMonth ? format(day, 'd') : ''}
-                      </Text>
+                      <Pencil size={12} color={Colors.primary} />
+                      <Text style={styles.savedLogChipText}>{formatLogRange(log)}</Text>
                     </Pressable>
-                  );
-                })}
+                  ))}
+                </ScrollView>
               </View>
-            ))}
-          </View>
-
-          {/* Validation Error Message */}
-          {validationError && (
-            <View style={styles.sheetErrorSlot}>
-              <Text style={styles.sheetErrorText}>{validationError}</Text>
-            </View>
-          )}
-
-          {/* Sheet Actions */}
-          <View style={styles.sheetActionRow}>
-            {editingLog && onDelete && (
-              <Pressable
-                onPress={handleDelete}
-                style={({ pressed }) => [
-                  styles.deleteLogBtn,
-                  pressed && { opacity: 0.7 },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={t('track.sheet.deleteButton')}
-              >
-                <Trash2 size={18} color={Colors.danger} />
-              </Pressable>
             )}
-            <View style={{ flex: 1 }}>
-              <PrimaryButton
-                title={t('track.sheet.saveButton')}
-                onPress={handleSave}
-                loading={isSubmitting}
-                disabled={!selectedStart || isSubmitting}
-              />
+
+            {/* Range Preview Badge */}
+            <View style={styles.rangePreviewBox}>
+              <View style={styles.rangePreviewCol}>
+                <Text style={styles.rangeLabel}>{t('track.sheet.startDateLabel')}</Text>
+                <Text style={styles.rangeValue}>
+                  {selectedStart
+                    ? format(parseISO(selectedStart), 'MMM d, yyyy')
+                    : t('track.sheet.notSelected')}
+                </Text>
+              </View>
+              <View style={styles.rangeDivider} />
+              <View style={styles.rangePreviewCol}>
+                <Text style={styles.rangeLabel}>{t('track.sheet.endDateLabel')}</Text>
+                <Text style={styles.rangeValue}>
+                  {selectedEnd
+                    ? format(parseISO(selectedEnd), 'MMM d, yyyy')
+                    : selectedStart
+                    ? format(parseISO(selectedStart), 'MMM d, yyyy')
+                    : '—'}
+                </Text>
+              </View>
             </View>
-          </View>
+
+            {/* Mini Month Navigator */}
+            <View style={styles.calendarNavRow}>
+              <Pressable
+                onPress={() => setSheetMonth((m) => subMonths(m, 1))}
+                style={styles.navArrow}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Previous month"
+              >
+                <ChevronLeft size={20} color={Colors.primary} />
+              </Pressable>
+              <Text style={styles.navMonthTitle}>{format(sheetMonth, 'MMMM yyyy')}</Text>
+              <Pressable
+                onPress={() => setSheetMonth((m) => addMonths(m, 1))}
+                style={styles.navArrow}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Next month"
+              >
+                <ChevronRight size={20} color={Colors.primary} />
+              </Pressable>
+            </View>
+
+            {/* Weekday Row */}
+            <View style={styles.weekdaysRow}>
+              {WEEKDAYS.map((w, idx) => (
+                <Text key={idx} style={styles.weekdayText}>
+                  {w}
+                </Text>
+              ))}
+            </View>
+
+            {/* Days Grid */}
+            <View style={styles.daysGrid}>
+              {sheetWeeks.map((week, weekIdx) => (
+                <View key={weekIdx} style={styles.calendarRow}>
+                  {week.map((day, idx) => {
+                    const inCurrentMonth = isSameMonth(day, sheetMonth);
+                    const selected = inCurrentMonth && isSelected(day);
+                    const isStartDay = inCurrentMonth && selectedStart === formatDateKey(day);
+                    const isEndDay = inCurrentMonth && selectedEnd === formatDateKey(day);
+                    const isOtherLogged =
+                      inCurrentMonth &&
+                      !selected &&
+                      existingLogs.some(
+                        (l) => l.id !== activeEditingLog?.id && isDayInPeriod(day, l)
+                      );
+
+                    return (
+                      <Pressable
+                        key={idx}
+                        onPress={() => inCurrentMonth && handleDayPress(day)}
+                        disabled={!inCurrentMonth}
+                        style={[
+                          styles.miniDayCell,
+                          isOtherLogged && styles.miniDayOtherLogged,
+                          selected && styles.dayCellSelected,
+                          (isStartDay || isEndDay) && styles.dayCellRangeCap,
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={format(day, 'MMMM d, yyyy')}
+                        accessibilityState={{ selected, disabled: !inCurrentMonth }}
+                      >
+                        <Text
+                          style={[
+                            styles.dayNumberText,
+                            !inCurrentMonth && styles.dayNumberOutside,
+                            isOtherLogged && styles.miniDayOtherLoggedText,
+                            selected && styles.dayNumberSelected,
+                          ]}
+                        >
+                          {inCurrentMonth ? format(day, 'd') : ''}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ))}
+            </View>
+
+            {/* Validation Error Message */}
+            {validationError && (
+              <View style={styles.sheetErrorSlot}>
+                <Text style={styles.sheetErrorText}>{validationError}</Text>
+              </View>
+            )}
+
+            {/* Inline Remove Confirmation (Cross-platform) */}
+            {confirmRemoveInline && activeEditingLog && (
+              <View style={styles.inlineConfirmBox} accessibilityRole="alert">
+                <Text style={styles.inlineConfirmText}>
+                  {t('track.sheet.confirmRemoveInline')}
+                </Text>
+                <View style={styles.inlineConfirmActions}>
+                  <Pressable
+                    onPress={() => setConfirmRemoveInline(false)}
+                    disabled={isSubmitting}
+                    style={styles.inlineCancelBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('track.confirmDelete.cancel')}
+                  >
+                    <Text style={styles.inlineCancelText}>
+                      {t('track.confirmDelete.cancel')}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={handleConfirmDelete}
+                    disabled={isSubmitting}
+                    style={styles.inlineConfirmDeleteBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('track.sheet.confirmRemoveAction')}
+                  >
+                    <Text style={styles.inlineConfirmDeleteText}>
+                      {t('track.sheet.confirmRemoveAction')}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
+
+            {/* Sheet Actions */}
+            <View style={styles.sheetActionRow}>
+              {activeEditingLog && onDelete && (
+                <Pressable
+                  onPress={() => {
+                    triggerKeyHaptic();
+                    setConfirmRemoveInline((prev) => !prev);
+                  }}
+                  disabled={isSubmitting}
+                  style={({ pressed }) => [
+                    styles.deleteLogBtn,
+                    pressed && { opacity: 0.7 },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('track.sheet.deleteButton')}
+                >
+                  <Trash2 size={18} color={Colors.danger} />
+                </Pressable>
+              )}
+              <View style={{ flex: 1 }}>
+                <PrimaryButton
+                  title={t('track.sheet.saveButton')}
+                  onPress={handleSave}
+                  loading={isSubmitting}
+                  disabled={!selectedStart || isSubmitting}
+                />
+              </View>
+            </View>
+          </ScrollView>
         </Animated.View>
       </View>
     </Modal>
@@ -384,12 +490,20 @@ const LogPeriodSheet: React.FC<LogSheetProps> = ({
 
 export default function TrackScreen() {
   const { t } = useTranslation();
-  const { logs, loading, addLog, editLog, removeLog } = usePeriodLogs();
+  const { logs, loading, addLog, editLog, removeLog, removeDate } = usePeriodLogs();
 
   const [currentMonth, setCurrentMonth] = useState(() => new Date());
   const [sheetVisible, setSheetVisible] = useState(false);
   const [editingLog, setEditingLog] = useState<PeriodLog | null>(null);
   const [initialTappedDay, setInitialTappedDay] = useState<string | null>(null);
+
+  // Cross-platform Day Action / Delete Confirmation modals
+  const [tappedLoggedDay, setTappedLoggedDay] = useState<{
+    dayStr: string;
+    log: PeriodLog;
+  } | null>(null);
+  const [pendingDeleteLog, setPendingDeleteLog] = useState<PeriodLog | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Prediction engine
   const prediction = useMemo(() => calculateCyclePrediction(logs), [logs]);
@@ -417,37 +531,10 @@ export default function TrackScreen() {
       const existingPeriod = findPeriodForDay(day, logs);
 
       if (existingPeriod) {
-        // Tapped a logged period: prompt to edit or remove
-        Alert.alert(
-          t('track.confirmDelete.title'),
-          t('track.confirmDelete.message', {
-            range: existingPeriod.end_date
-              ? `${format(parseISO(existingPeriod.start_date), 'MMM d')} – ${format(
-                  parseISO(existingPeriod.end_date),
-                  'MMM d'
-                )}`
-              : format(parseISO(existingPeriod.start_date), 'MMM d'),
-          }),
-          [
-            { text: t('track.confirmDelete.cancel'), style: 'cancel' },
-            {
-              text: t('common.edit', 'Edit'),
-              onPress: () => {
-                setEditingLog(existingPeriod);
-                setInitialTappedDay(null);
-                setSheetVisible(true);
-              },
-            },
-            {
-              text: t('track.confirmDelete.confirm'),
-              style: 'destructive',
-              onPress: async () => {
-                await removeLog(existingPeriod.id);
-                triggerSuccessHaptic();
-              },
-            },
-          ]
-        );
+        setTappedLoggedDay({
+          dayStr: formatDateKey(day),
+          log: existingPeriod,
+        });
       } else {
         // Unlogged day: open sheet pre-selected with this day
         setEditingLog(null);
@@ -455,12 +542,19 @@ export default function TrackScreen() {
         setSheetVisible(true);
       }
     },
-    [logs, removeLog, t]
+    [logs]
   );
 
   const openLogSheetForNew = () => {
     triggerKeyHaptic();
     setEditingLog(null);
+    setInitialTappedDay(null);
+    setSheetVisible(true);
+  };
+
+  const openLogSheetForEdit = (log: PeriodLog) => {
+    triggerKeyHaptic();
+    setEditingLog(log);
     setInitialTappedDay(null);
     setSheetVisible(true);
   };
@@ -479,6 +573,48 @@ export default function TrackScreen() {
 
   const handleDeletePeriod = async (id: number) => {
     await removeLog(id);
+  };
+
+  const handleRemoveSingleDay = async () => {
+    if (!tappedLoggedDay) return;
+    try {
+      setIsDeleting(true);
+      await removeDate(tappedLoggedDay.log, tappedLoggedDay.dayStr);
+      triggerSuccessHaptic();
+      setTappedLoggedDay(null);
+    } catch {
+      triggerErrorHaptic();
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const handleRemoveEntireTappedPeriod = async () => {
+    if (!tappedLoggedDay) return;
+    try {
+      setIsDeleting(true);
+      await removeLog(tappedLoggedDay.log.id);
+      triggerSuccessHaptic();
+      setTappedLoggedDay(null);
+    } catch {
+      triggerErrorHaptic();
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const handleConfirmDeleteFromList = async () => {
+    if (!pendingDeleteLog) return;
+    try {
+      setIsDeleting(true);
+      await removeLog(pendingDeleteLog.id);
+      triggerSuccessHaptic();
+      setPendingDeleteLog(null);
+    } catch {
+      triggerErrorHaptic();
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   // Next period string formatting
@@ -673,6 +809,68 @@ export default function TrackScreen() {
           </View>
         </View>
 
+        {/* ── Logged Periods History (Quick Edit & Remove) ───────────── */}
+        {logs.length > 0 && (
+          <View style={styles.loggedListCard}>
+            <Text style={styles.loggedListTitle} accessibilityRole="header">
+              {t('track.loggedPeriodsTitle')}
+            </Text>
+            <View style={styles.loggedListItems}>
+              {logs.map((log, index) => {
+                const count = getLogDayCount(log);
+                const durationLabel =
+                  count === 1
+                    ? t('track.singleDayRange')
+                    : t('track.multiDayRange', { count });
+
+                return (
+                  <View
+                    key={log.id}
+                    style={[
+                      styles.loggedListItem,
+                      index < logs.length - 1 && styles.loggedListItemBorder,
+                    ]}
+                  >
+                    <View style={styles.loggedListDot} />
+                    <View style={styles.loggedListInfo}>
+                      <Text style={styles.loggedListDates}>{formatLogRange(log)}</Text>
+                      <Text style={styles.loggedListDuration}>{durationLabel}</Text>
+                    </View>
+                    <View style={styles.loggedListActions}>
+                      <Pressable
+                        onPress={() => openLogSheetForEdit(log)}
+                        style={({ pressed }) => [
+                          styles.loggedActionBtn,
+                          pressed && { opacity: 0.7 },
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t('track.editPeriod')}: ${formatLogRange(log)}`}
+                      >
+                        <Pencil size={16} color={Colors.primary} />
+                      </Pressable>
+                      <Pressable
+                        onPress={() => {
+                          triggerKeyHaptic();
+                          setPendingDeleteLog(log);
+                        }}
+                        style={({ pressed }) => [
+                          styles.loggedActionBtn,
+                          styles.loggedRemoveBtn,
+                          pressed && { opacity: 0.7 },
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t('track.removePeriodAction')}: ${formatLogRange(log)}`}
+                      >
+                        <Trash2 size={16} color={Colors.danger} />
+                      </Pressable>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
         {/* Spacer for bottom floating button */}
         <View style={{ height: 80 }} />
       </ScreenWrapper>
@@ -706,6 +904,172 @@ export default function TrackScreen() {
           initialSelectedDay={initialTappedDay}
         />
       )}
+
+      {/* ── Tapped Logged Calendar Day Modal (Remove date / Edit / Remove period) ── */}
+      <Modal
+        visible={!!tappedLoggedDay}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => {
+          if (!isDeleting) setTappedLoggedDay(null);
+        }}
+      >
+        <View style={styles.dialogOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              if (!isDeleting) setTappedLoggedDay(null);
+            }}
+          />
+          {tappedLoggedDay && (
+            <View
+              style={styles.dialogCard}
+              accessibilityRole="alert"
+              accessibilityViewIsModal
+            >
+              <View style={styles.dialogIconBadge}>
+                <CalendarIcon size={22} color={Colors.primary} strokeWidth={2} />
+              </View>
+              <Text style={styles.dialogTitle}>
+                {t('track.dayActionTitle', {
+                  date: format(parseISO(tappedLoggedDay.dayStr), 'MMM d, yyyy'),
+                })}
+              </Text>
+              <Text style={styles.dialogSubtitle}>
+                {t('track.dayActionSubtitle', {
+                  range: formatLogRange(tappedLoggedDay.log),
+                })}
+              </Text>
+
+              <View style={styles.dialogActions}>
+                <Pressable
+                  onPress={handleRemoveSingleDay}
+                  disabled={isDeleting}
+                  style={({ pressed }) => [
+                    styles.dialogDangerButton,
+                    pressed && { opacity: 0.85 },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('track.removeDateAction', {
+                    date: format(parseISO(tappedLoggedDay.dayStr), 'MMM d'),
+                  })}
+                >
+                  <Trash2 size={16} color={Colors.textInverse} />
+                  <Text style={styles.dialogDangerButtonText}>
+                    {t('track.removeDateAction', {
+                      date: format(parseISO(tappedLoggedDay.dayStr), 'MMM d'),
+                    })}
+                  </Text>
+                </Pressable>
+
+                {getLogDayCount(tappedLoggedDay.log) > 1 && (
+                  <Pressable
+                    onPress={handleRemoveEntireTappedPeriod}
+                    disabled={isDeleting}
+                    style={({ pressed }) => [
+                      styles.dialogOutlineDangerButton,
+                      pressed && { opacity: 0.8 },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('track.removeEntirePeriod')}
+                  >
+                    <Text style={styles.dialogOutlineDangerText}>
+                      {t('track.removeEntirePeriod')}
+                    </Text>
+                  </Pressable>
+                )}
+
+                <PrimaryButton
+                  title={t('track.editPeriod')}
+                  onPress={() => {
+                    const targetLog = tappedLoggedDay.log;
+                    setTappedLoggedDay(null);
+                    openLogSheetForEdit(targetLog);
+                  }}
+                  variant="secondary"
+                  disabled={isDeleting}
+                  style={styles.dialogSecondaryBtn}
+                />
+
+                <Pressable
+                  onPress={() => setTappedLoggedDay(null)}
+                  disabled={isDeleting}
+                  style={styles.dialogCancelLink}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('track.confirmDelete.cancel')}
+                >
+                  <Text style={styles.dialogCancelLinkText}>
+                    {t('track.confirmDelete.cancel')}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
+        </View>
+      </Modal>
+
+      {/* ── Confirm Delete Period Modal (from Logged Periods list) ─────── */}
+      <Modal
+        visible={!!pendingDeleteLog}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => {
+          if (!isDeleting) setPendingDeleteLog(null);
+        }}
+      >
+        <View style={styles.dialogOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              if (!isDeleting) setPendingDeleteLog(null);
+            }}
+          />
+          {pendingDeleteLog && (
+            <View
+              style={styles.dialogCard}
+              accessibilityRole="alert"
+              accessibilityViewIsModal
+            >
+              <View style={[styles.dialogIconBadge, { backgroundColor: Colors.dangerLight }]}>
+                <AlertTriangle size={22} color={Colors.danger} strokeWidth={2} />
+              </View>
+              <Text style={styles.dialogTitle}>{t('track.confirmDelete.title')}</Text>
+              <Text style={styles.dialogSubtitle}>
+                {t('track.confirmDelete.message', {
+                  range: formatLogRange(pendingDeleteLog),
+                })}
+              </Text>
+
+              <View style={styles.dialogActions}>
+                <Pressable
+                  onPress={handleConfirmDeleteFromList}
+                  disabled={isDeleting}
+                  style={({ pressed }) => [
+                    styles.dialogDangerButton,
+                    pressed && { opacity: 0.85 },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('track.confirmDelete.confirm')}
+                >
+                  <Text style={styles.dialogDangerButtonText}>
+                    {t('track.confirmDelete.confirm')}
+                  </Text>
+                </Pressable>
+
+                <PrimaryButton
+                  title={t('track.confirmDelete.cancel')}
+                  onPress={() => setPendingDeleteLog(null)}
+                  variant="secondary"
+                  disabled={isDeleting}
+                  style={styles.dialogSecondaryBtn}
+                />
+              </View>
+            </View>
+          )}
+        </View>
+      </Modal>
     </>
   );
 }
@@ -949,6 +1313,74 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
 
+  // ── Logged Periods Card
+  loggedListCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: Radii.xl,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.md,
+    marginBottom: Spacing.md,
+    ...Shadows.soft,
+  },
+  loggedListTitle: {
+    fontSize: 14,
+    fontFamily: Typography.family.bold,
+    fontWeight: '700',
+    color: Colors.text,
+    marginBottom: Spacing.xs,
+  },
+  loggedListItems: {
+    gap: 2,
+  },
+  loggedListItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+  },
+  loggedListItemBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.borderLight,
+  },
+  loggedListDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: Colors.primary,
+    marginRight: 12,
+  },
+  loggedListInfo: {
+    flex: 1,
+  },
+  loggedListDates: {
+    fontSize: 14,
+    fontFamily: Typography.family.semiBold,
+    fontWeight: '600',
+    color: Colors.text,
+  },
+  loggedListDuration: {
+    fontSize: 12,
+    fontFamily: Typography.family.regular,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  loggedListActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  loggedActionBtn: {
+    width: Layout.minTouchTarget,
+    height: Layout.minTouchTarget,
+    borderRadius: Radii.md,
+    backgroundColor: Colors.surfaceTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loggedRemoveBtn: {
+    backgroundColor: Colors.dangerLight,
+  },
+
   // ── Floating / Sticky Button
   stickyButtonContainer: {
     position: 'absolute',
@@ -1026,6 +1458,37 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: Colors.surfaceMuted,
   },
+  savedChipsSection: {
+    marginTop: Spacing.xs,
+    marginBottom: Spacing.xs,
+  },
+  savedChipsLabel: {
+    fontSize: 11,
+    fontFamily: Typography.family.semiBold,
+    color: Colors.textSecondary,
+    marginBottom: 6,
+  },
+  savedChipsRow: {
+    gap: 8,
+    paddingBottom: 4,
+  },
+  savedLogChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: Radii.full,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    minHeight: 36,
+  },
+  savedLogChipText: {
+    fontSize: 12,
+    fontFamily: Typography.family.semiBold,
+    color: Colors.primary,
+  },
   rangePreviewBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1064,15 +1527,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  miniDayOtherLogged: {
+    borderWidth: 1,
+    borderColor: Colors.primaryMuted,
+    backgroundColor: Colors.surfaceTint,
+  },
+  miniDayOtherLoggedText: {
+    color: Colors.primaryDark,
+    fontWeight: '600',
+  },
   dayCellSelected: {
     backgroundColor: Colors.primaryLight,
   },
   dayCellRangeCap: {
     backgroundColor: Colors.primary,
-  },
-  dayNumberDisabled: {
-    color: Colors.borderStrong,
-    opacity: 0.5,
   },
   dayNumberSelected: {
     color: Colors.textInverse,
@@ -1105,6 +1573,54 @@ const styles = StyleSheet.create({
     fontFamily: Typography.family.medium,
     color: Colors.success,
   },
+  inlineConfirmBox: {
+    backgroundColor: Colors.dangerLight,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: '#FECDCA',
+    padding: Spacing.sm,
+    marginTop: Spacing.sm,
+  },
+  inlineConfirmText: {
+    fontSize: 13,
+    fontFamily: Typography.family.semiBold,
+    color: Colors.danger,
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  inlineConfirmActions: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  inlineCancelBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: Radii.full,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    minHeight: 38,
+    justifyContent: 'center',
+  },
+  inlineCancelText: {
+    fontSize: 13,
+    fontFamily: Typography.family.medium,
+    color: Colors.text,
+  },
+  inlineConfirmDeleteBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: Radii.full,
+    backgroundColor: Colors.danger,
+    minHeight: 38,
+    justifyContent: 'center',
+  },
+  inlineConfirmDeleteText: {
+    fontSize: 13,
+    fontFamily: Typography.family.semiBold,
+    color: Colors.textInverse,
+  },
   sheetActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1118,5 +1634,99 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.dangerLight,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+
+  // ── Cross-Platform Dialog Modals
+  dialogOverlay: {
+    flex: 1,
+    backgroundColor: Colors.overlay,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+  dialogCard: {
+    width: '100%',
+    maxWidth: 380,
+    backgroundColor: Colors.surface,
+    borderRadius: Radii.xxl,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: 24,
+    alignItems: 'center',
+    ...Shadows.floating,
+  },
+  dialogIconBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: Colors.surfaceTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  dialogTitle: {
+    fontSize: 18,
+    fontFamily: Typography.family.bold,
+    fontWeight: '700',
+    color: Colors.text,
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  dialogSubtitle: {
+    fontSize: 14,
+    fontFamily: Typography.family.regular,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 18,
+  },
+  dialogActions: {
+    width: '100%',
+    gap: 10,
+  },
+  dialogDangerButton: {
+    minHeight: 48,
+    borderRadius: Radii.full,
+    backgroundColor: Colors.danger,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 20,
+  },
+  dialogDangerButtonText: {
+    fontSize: 15,
+    fontFamily: Typography.family.semiBold,
+    fontWeight: '600',
+    color: Colors.textInverse,
+  },
+  dialogOutlineDangerButton: {
+    minHeight: 46,
+    borderRadius: Radii.full,
+    backgroundColor: Colors.dangerLight,
+    borderWidth: 1,
+    borderColor: '#FECDCA',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  dialogOutlineDangerText: {
+    fontSize: 14,
+    fontFamily: Typography.family.semiBold,
+    fontWeight: '600',
+    color: Colors.danger,
+  },
+  dialogSecondaryBtn: {
+    minHeight: 48,
+  },
+  dialogCancelLink: {
+    minHeight: Layout.minTouchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dialogCancelLinkText: {
+    fontSize: 14,
+    fontFamily: Typography.family.medium,
+    color: Colors.textSecondary,
   },
 });

@@ -289,7 +289,8 @@ export default function PrivacyScreen() {
               styles.sheetContainer,
               { transform: [{ translateY: slideAnim }] },
             ]}
-            accessibilityRole="alertdialog"
+            accessibilityRole="alert"
+            accessibilityViewIsModal
           >
             {/* Sheet Handle */}
             <View style={styles.sheetHandle} />

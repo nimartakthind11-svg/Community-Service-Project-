@@ -241,3 +241,75 @@ export function generateCalendarWeeks(monthDate: Date): Date[][] {
   }
   return weeks;
 }
+
+export type RemoveDateAction =
+  | { action: 'none' }
+  | { action: 'delete' }
+  | { action: 'update'; startDate: string; endDate: string | null }
+  | {
+      action: 'split';
+      first: { startDate: string; endDate: string | null };
+      second: { startDate: string; endDate: string | null };
+    };
+
+/**
+ * Removes a single calendar date (`targetDateStr`, yyyy-MM-dd) from a logged period.
+ * - Single-day period -> deletes the period.
+ * - Start or end of a multi-day period -> trims the range by 1 day.
+ * - Middle of a multi-day period -> splits into two non-overlapping periods.
+ */
+export function removeDateFromPeriod(
+  log: PeriodLogLike,
+  targetDateStr: string
+): RemoveDateAction {
+  const { start, end } = getPeriodInterval(log);
+  const target = startOfDay(parseISO(targetDateStr));
+
+  if (isBefore(target, start) || isAfter(target, end)) {
+    return { action: 'none' };
+  }
+
+  const startStr = formatDateKey(start);
+  const endStr = formatDateKey(end);
+
+  // Single-day period
+  if (isSameDay(start, end)) {
+    return { action: 'delete' };
+  }
+
+  // Removing start day -> shift start forward by 1
+  if (isSameDay(target, start)) {
+    const nextStartStr = formatDateKey(addDays(start, 1));
+    return {
+      action: 'update',
+      startDate: nextStartStr,
+      endDate: nextStartStr === endStr ? null : endStr,
+    };
+  }
+
+  // Removing end day -> shift end backward by 1
+  if (isSameDay(target, end)) {
+    const prevEndStr = formatDateKey(subDays(end, 1));
+    return {
+      action: 'update',
+      startDate: startStr,
+      endDate: startStr === prevEndStr ? null : prevEndStr,
+    };
+  }
+
+  // Removing a day strictly in the middle -> split into two periods
+  const firstEndStr = formatDateKey(subDays(target, 1));
+  const secondStartStr = formatDateKey(addDays(target, 1));
+
+  return {
+    action: 'split',
+    first: {
+      startDate: startStr,
+      endDate: startStr === firstEndStr ? null : firstEndStr,
+    },
+    second: {
+      startDate: secondStartStr,
+      endDate: secondStartStr === endStr ? null : endStr,
+    },
+  };
+}
